@@ -221,3 +221,31 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ===== 模型权重（绝不进公共仓库）=====
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+*.pkl
+checkpoints/
+weights/
+
+# ===== 医疗图像数据（隐私红线）=====
+*.svs
+*.tif
+*.tiff
+*.ndpi
+*.mrxs
+data/
+datasets/
+uploads/
+results/
+
+# ===== 前端依赖 =====
+node_modules/
+dist/
+
+# ===== 本地环境与配置 =====
+.env
+*.log

@@ -192,8 +192,10 @@ virtual-staining-pathology/
 
 | 文档 | 说明 |
 | --- | --- |
+| `CONTRIBUTING.md` | 协作规范：目录归位、分支 / 提交 / PR、冲突处理 |
 | `全局约束.md` | 开发全局约束（中文，Ver 1.2） |
 | `Agent-Constraints.md` | 面向 coding Agent 的 MUST/MUST NOT 约束（英文，Ver 1.2） |
+| `.env.example` | 环境变量模板（真实 `.env` 不入库） |
 | `docs/功能设计文档.xlsx` | 功能模块、入参/出参、负责人、工时、验收标准（待入库） |
 | `虚拟染色项目流程图_V3` | 端到端流程图（HTML / MMD / PNG，待入库） |
 

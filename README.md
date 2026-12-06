@@ -127,50 +127,23 @@ python -m backend.app --host 127.0.0.1 --port 8000
 
 ---
 
-## 5. 目录结构与文件归位
-
-目录骨架已在仓库中建立（空目录用 `.gitkeep` 占位）。新文件按下列归位，禁止随意放根目录：
+## 5. 目录结构（规划）
 
 ```
 virtual-staining-pathology/
-├── frontend/                  # Web 前端（框架待定）
-│   └── src/
-│       ├── views/             # 页面：上传 / 进度 / 对比 / 反馈
-│       ├── components/        # 通用组件
-│       ├── router/            # 路由
-│       ├── api/               # 后端接口封装
-│       └── stores/            # 状态管理
-├── backend/                   # Python 推理服务
-│   └── app/
-│       ├── api/               # HTTP 路由与接口
-│       ├── schemas/           # 入参 / 出参模型（字段对齐功能设计文档）
-│       ├── services/          # 任务调度、状态机、队列
-│       ├── worker/            # 切图推理任务、GPU 调度
-│       ├── core/              # 配置、常量、自定义异常
-│       └── pipeline/          # 切图 / 推理 / 拼接 / 颜色一致性
-├── models/                    # 模型定义与推理封装（不放权重）
-│   └── architectures/
-├── training/                  # AutoDL 训练脚本与配置
-│   ├── configs/
-│   └── scripts/
-├── tests/                     # 测试（与源码隔离，镜像命名 test_*.py）
-├── scripts/                   # 工具脚本
-├── docs/                      # 设计文档（文本 / Markdown；大图用外链）
-├── data/                      # 训练 / 验证数据（不入库）
-├── weights/                   # 模型权重（不入库）
-├── uploads/                   # 客户上传暂存（不入库）
-├── results/                   # 推理结果（不入库）
-├── CONTRIBUTING.md            # 协作规范（分支 / 提交 / PR / 归位规则）
-├── .env.example               # 环境变量模板（真实 .env 不入库）
+├── frontend/        # Web 前端
+├── backend/         # 推理服务：任务调度、切块、拼接、状态机
+├── models/          # 模型定义与推理封装（不含权重）
+├── training/        # AutoDL 训练脚本与配置
+├── data/            # 训练/验证数据（.gitignore 排除，不入库）
+├── tests/           # 单元测试与回归测试（与源码隔离）
+├── scripts/         # 工具脚本
+├── docs/            # 功能设计文档、流程图、接口字段链
+├── weights/         # 模型权重（.gitignore 排除，不入库）
 ├── 全局约束.md
 ├── Agent-Constraints.md
-├── .gitignore
 └── README.md
 ```
-
-**归位速查**：源码 → 对应模块目录；文档 → `docs/`；数据 / 权重 / 上传 / 结果 → 隔离目录且不提交；不确定就开 Issue 问。
-
-多人协作的分支、提交、PR、冲突处理规则见 [`CONTRIBUTING.md`](CONTRIBUTING.md)，它同时针对"负责人被覆盖""协作图片消失"两类历史问题给出了防线。
 
 ---
 
@@ -192,10 +165,8 @@ virtual-staining-pathology/
 
 | 文档 | 说明 |
 | --- | --- |
-| `CONTRIBUTING.md` | 协作规范：目录归位、分支 / 提交 / PR、冲突处理 |
 | `全局约束.md` | 开发全局约束（中文，Ver 1.2） |
 | `Agent-Constraints.md` | 面向 coding Agent 的 MUST/MUST NOT 约束（英文，Ver 1.2） |
-| `.env.example` | 环境变量模板（真实 `.env` 不入库） |
 | `docs/功能设计文档.xlsx` | 功能模块、入参/出参、负责人、工时、验收标准（待入库） |
 | `虚拟染色项目流程图_V3` | 端到端流程图（HTML / MMD / PNG，待入库） |
 

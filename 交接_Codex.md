@@ -136,13 +136,13 @@
 ## 七、环境与配置
 
 - 工作区根：`D:\AIGC`；项目目录：`D:\AIGC\virtual_staining`。
-- 当前目录不是 Git 仓库；如需初始化，请先写 `.gitignore` 排除数据/权重/上传文件。
+- 已是 Git 仓库（`main` 分支），详见第九节。
 - Python 约定：运行前 `$env:PYTHONPATH='D:\AIGC\.pylibs'`（PowerShell）。
   `.pylibs` 含 numpy / PIL / pypdf / markdown，**不含 openpyxl**。
 - Codex：Windows 版 OpenAI.Codex 已安装（版本 26.1215.9514.0），`codex` 命令不在 PATH；
   ccswitch 已把 `~/.codex/config.toml` 配成 `custom` provider、模型
   `deepseek-v4.1-flash-1214`。**不要改 ccswitch 配置，不要把密钥写进项目或提交到仓库。**
-- 无平台业务代码、无平台单元测试；`tests/` 目录尚未创建。
+- 已有平台业务代码（`backend/`）与单元测试（`tests/`，138 个 unittest），详见第九节。
 
 ---
 
@@ -156,3 +156,16 @@
 4. 设计确认后再写代码骨架与测试；不要跳过设计直接堆实现。
 5. 所有新增代码都要遵守约束：中文注释、私有默认、显式异常、大图分块、测试隔离、
    `ruff`/`mypy`/`pytest` 检查。
+
+---
+
+## 九、Git 与协作现状（2026-12-27 更新）
+
+- 仓库：本地 `D:\AIGC\virtual_staining\.git`，分支 `main`；提交身份 `uvjgd <2856377984@qq.com>`（仓库级配置）。
+- remotes：
+  - `origin` = `https://github.com/Heald-XYJ/virtual-staining-pathology.git`（原仓库，**没有写权限**，只 fetch）。
+  - `fork` = `https://github.com/uvjgd/virtual-staining-pathology.git`（你的 fork，可 push；`main` 跟踪 `fork/main`）。
+- 已推送到 fork 的提交：`2cc65a9`（后端骨架 + 调度/预处理模块）、`649679d`（D-14 渲染入口直调）。
+- 代理：本仓库单独配了 `http.proxy` / `https.proxy = http://127.0.0.1:10808`（直连 github DNS 被污染，必须走代理；代理没开时 fetch/push 会超时）。
+- 凡锴（`yan519-5`）协作流程：她 fork 到自己账号 → 推 `feat/upload-validate` → 向 `uvjgd/virtual-staining-pathology:main` 提 PR → 我们在 fork 里合并（冲突三件套 `backend/app/__main__.py`、`core/errors.py`、`core/config.py` 由我们统一）→ 最后由 owner 向原仓库提总 PR。
+- 待办清单：`明日待办_2026-12-27.md`；模块详细设计：`docs/调度与预处理模块详细设计.md`（v0.6）。

@@ -50,7 +50,7 @@
   单块失败不得污染整图，失败块可重试。
 - 测试放 `tests/`，不得与源码混在一起；公有 API 要有单元测试；修 bug 要补回归测试。
 - 提交遵循 Conventional Commits；提交前运行 `ruff format`、`ruff check`、`mypy`、`pytest`。
-- 当前目录**不是 Git 仓库**。如需 `git init`，`.gitignore` 必须排除数据、模型权重、`.pylibs`、
+- 已是 Git 仓库（`main`，remote：`origin` 原仓库只读 / `fork` 你的 fork 可推），详见 `交接_Codex.md` 第九节。`.gitignore` 已排除数据、模型权重、`.pylibs`、
   客户上传文件、`__pycache__` 等；不要直接提交。
 
 ## 五、环境与配置

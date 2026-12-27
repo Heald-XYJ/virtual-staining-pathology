@@ -169,3 +169,13 @@
 - 代理：本仓库单独配了 `http.proxy` / `https.proxy = http://127.0.0.1:10808`（直连 github DNS 被污染，必须走代理；代理没开时 fetch/push 会超时）。
 - 凡锴（`yan519-5`）协作流程：她 fork 到自己账号 → 推 `feat/upload-validate` → 向 `uvjgd/virtual-staining-pathology:main` 提 PR → 我们在 fork 里合并（冲突三件套 `backend/app/__main__.py`、`core/errors.py`、`core/config.py` 由我们统一）→ 最后由 owner 向原仓库提总 PR。
 - 待办清单：`明日待办_2026-12-27.md`；模块详细设计：`docs/调度与预处理模块详细设计.md`（v0.6）。
+- **2026-12-27 合并完成**：本地 `main` 已用 `git merge --no-ff` 合入凡锴的 `feat/upload-validate`（`bcbe0c5`），合并提交 `81391ca`（冲突 9 处已解：6 个 `__init__.py` + `core/config.py` + `core/errors.py` + `tests/test_cleanup.py`），已推 `fork/main`。
+- 合并后的形态：
+  - 唯一入口 `python -m backend.app --host 127.0.0.1 --port 8000`（`backend.app.api.server` 仍可作模块入口，转调统一入口）；
+  - 同一进程同一端口 9 条路由 = 上传校验 5 条（`/api/uploads*` → `api.upload_api.handle_upload_request`）+ 调度预处理 4 条；
+  - 错误码两段并存：`1xxxx–9xxxx`（`ErrorCode` IntEnum，调度侧）+ `50001–50099`（`CODE_*` 常量，上传侧），HTTP 层按路径映射两种错误体；
+  - 配置两套并存：`Settings`（`load_settings`）+ `UploadConfig`（`from_env`），共用 `UPLOAD_CLEAN_DIR`。
+- 质量门（2026-12-27 全绿）：`ruff check` 0、`ruff format` 已跑、`mypy backend` 27 个源文件 0 错、`pytest tests` 185 passed + 73 subtests、`unittest discover` 138 OK。
+- 端到端联调（2026-12-27 已过）：真起 `python -m backend.app`，合成 1400×1000 PNG → `POST /api/uploads` → `PUT` 分片 → `complete` → `validate`（`valid=true`、绝对 `cleanedPath`）→ `POST /api/tasks`（不传 `modelVersion`，回落 `v1`）→ GPU（RTX 5060）`storing → tiling → ready` → `tiles/manifest.json` + `tiles/L0/*.png` 9 块 → cleaned 文件按 D-11 已删。
+- 注意（沙箱跑测试）：Windows 上 pytest 的 `tmp_path` 与 HTTP 回环端口在沙箱内会被拒（`WinError 5 / 10013`），跑测试要 `require_escalated`。
+- 未做：owner `Heald-XYJ` 向原仓库提总 PR（我们 `fork/main` 已就绪）；凡锴的 `refs/pull/*` 为空（她没在 GitHub 点 Create PR，我们直接按分支合并）。

@@ -179,4 +179,5 @@
 - 端到端联调（2026-12-27 已过）：真起 `python -m backend.app`，合成 1400×1000 PNG → `POST /api/uploads` → `PUT` 分片 → `complete` → `validate`（`valid=true`、绝对 `cleanedPath`）→ `POST /api/tasks`（不传 `modelVersion`，回落 `v1`）→ GPU（RTX 5060）`storing → tiling → ready` → `tiles/manifest.json` + `tiles/L0/*.png` 9 块 → cleaned 文件按 D-11 已删。
 - 注意（沙箱跑测试）：Windows 上 pytest 的 `tmp_path` 与 HTTP 回环端口在沙箱内会被拒（`WinError 5 / 10013`），跑测试要 `require_escalated`。
 - 目录默认值已统一（2026-12-27）：`core/config.py` 引入 `_PROJECT_ROOT`，`Settings.storage_root` / `upload_clean_dir` 与 `UploadConfig` 的 `upload_root / tmp_dir / clean_dir` 都按项目根解析（相对路径也按项目根），默认值共用一份；新增 3 个用例（cwd 无关 / 绝对路径保留 / 两套配置算出同一目录）。
+- 端到端回归已固化（2026-12-27）：新增 `tests/test_e2e_pipeline.py` —— 同一个 server 实例（9 条路由）走完 上传创建/分片/完成/校验 → `POST /api/tasks`（带 md5，不传 modelVersion 回落 v1）→ 轮询到 `ready` → 核对 `tiles/manifest.json`（6 块、512×512、tileSpec.channels=1）+ cleaned 已按 D-11 删除 + `gpuRunning=1`。质量门：pytest 189 passed + 73 subtests、unittest 140 OK、ruff 0、mypy 0。
 - 未做：owner `Heald-XYJ` 向原仓库提总 PR（我们 `fork/main` 已就绪）；凡锴的 `refs/pull/*` 为空（她没在 GitHub 点 Create PR，我们直接按分支合并）。

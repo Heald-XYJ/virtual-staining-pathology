@@ -352,6 +352,113 @@ class RenderTimeoutTests(ServiceTestBase):
             self.service.sweep_render_timeouts(datetime(2026, 1, 1))
 
 
+class RenderDispatchTests(ServiceTestBase):
+    """切块完成 → TaskService 同进程直调渲染入口 render_tiles（§17.2 已确认）。"""
+
+    def _service_with_render(self, name: str, render_fn, **overrides) -> tuple[TaskService, Path]:
+        settings = make_settings(self.tmp / name, **overrides)
+        service = TaskService(settings, env=make_env(has_gpu=True), render_fn=render_fn)
+        self.addCleanup(service.close)
+        return service, settings.upload_clean_dir
+
+    def test_render_entry_invoked_after_tiling_with_contract_args(self):
+        """切块完成即自动调 render_tiles：清单相对路径、device、tileSpec、输出目录按约定传。"""
+        calls: list[dict] = []
+        holder: dict = {}
+
+        def render_fn(**kwargs):
+            calls.append(kwargs)
+            # 模拟渲染侧在 finally 里回写终态
+            holder["service"].release_device(kwargs["task_id"], succeeded=True)
+            return {"succeeded": True, "status": "succeeded", "renderedTilePaths": []}
+
+        service, clean_dir = self._service_with_render("svc_render_ok", render_fn)
+        holder["service"] = service
+        resp = self._submit(service=service, src=write_png(clean_dir / "a.png"))
+        view = wait_status(service, resp["taskId"], {"succeeded", "failed"})
+        self.assertEqual(view["status"], "succeeded")
+        self.assertEqual(len(calls), 1)
+        call = calls[0]
+        self.assertEqual(call["task_id"], resp["taskId"])
+        self.assertEqual(call["manifest_path"], "tiles/manifest.json")
+        self.assertEqual(call["device"], "gpu")
+        self.assertEqual(call["tile_spec"].tile_size, 512)
+        self.assertEqual(call["tile_spec"].overlap, 64)
+        self.assertEqual(call["tile_spec"].channels, 1)
+        out_dir = Path(call["output_dir"])
+        self.assertEqual(out_dir.name, "rendered")
+        self.assertEqual(out_dir.parent.name, resp["taskId"])
+        self.assertTrue(out_dir.parent.is_dir())
+        # 进了渲染就有 renderStartedAt；正常回写后名额放开
+        self.assertIsNotNone(view["renderStartedAt"])
+        self.assertEqual(service.get_environment()["slots"]["gpuRunning"], 0)
+
+    def test_render_entry_exception_marks_failed_and_releases_slot(self):
+        """渲染入口抛异常（没来得及回写）：本模块兜底判 failed(stage=rendering) 并归还名额。"""
+
+        def boom(**kwargs):
+            raise RuntimeError("显卡炸了")
+
+        service, clean_dir = self._service_with_render("svc_render_boom", boom)
+        resp = self._submit(service=service, src=write_png(clean_dir / "a.png"))
+        view = wait_status(service, resp["taskId"], {"succeeded", "failed"})
+        self.assertEqual(view["status"], "failed")
+        self.assertEqual(view["error"]["stage"], "rendering")
+        self.assertIn("渲染入口异常", view["error"]["message"])
+        self.assertEqual(service.get_environment()["slots"]["gpuRunning"], 0)
+
+    def test_render_entry_forgetting_release_device_falls_back_to_result(self):
+        """渲染入口返回了但忘了调 release_device：按返回值兜底回写（dict 与对象两种形态都认）。"""
+
+        class _Result:
+            succeeded = True
+            error = None
+
+        cases = [
+            ({"succeeded": True}, "succeeded", None),
+            ({"succeeded": False, "error": {"message": "显存不足"}}, "failed", "显存不足"),
+            (_Result(), "succeeded", None),
+        ]
+        for idx, (result, expected, message) in enumerate(cases):
+            with self.subTest(expected=expected, message=message):
+
+                def render_fn(**kwargs):
+                    return result
+
+                service, clean_dir = self._service_with_render(f"svc_render_fallback_{idx}", render_fn)
+                resp = self._submit(service=service, src=write_png(clean_dir / f"a{idx}.png"))
+                view = wait_status(service, resp["taskId"], {"succeeded", "failed"})
+                self.assertEqual(view["status"], expected)
+                if message is not None:
+                    self.assertEqual(view["error"]["message"], message)
+                self.assertEqual(service.get_environment()["slots"]["gpuRunning"], 0)
+
+    def test_without_render_fn_task_stops_at_ready(self):
+        """没注入 render_fn：切块完成停在 ready，不自动进渲染（保持原行为，由外部调 start_rendering）。"""
+        first = self._submit()
+        view = wait_status(self.service, first["taskId"], {"ready", "failed"})
+        self.assertEqual(view["status"], "ready")
+        self.assertIsNone(view["renderStartedAt"])
+
+    def test_ready_task_is_redispatched_to_render_after_restart(self):
+        """重启时停在 ready（切块完了、还没进渲染）：注入 render_fn 后自动重新派发。"""
+        first = self._submit()
+        self.assertEqual(wait_status(self.service, first["taskId"], {"ready", "failed"})["status"], "ready")
+        self.service.close()
+
+        holder: dict = {}
+
+        def render_fn(**kwargs):
+            holder["service"].release_device(kwargs["task_id"], succeeded=True)
+            return {"succeeded": True}
+
+        restarted = TaskService(self.settings, env=make_env(has_gpu=True), render_fn=render_fn)
+        self.addCleanup(restarted.close)
+        holder["service"] = restarted
+        done = wait_status(restarted, first["taskId"], {"succeeded", "failed"})
+        self.assertEqual(done["status"], "succeeded")
+
+
 class FailureAndEnvTests(ServiceTestBase):
     def test_storage_failure_releases_slot_without_leak(self):
         broken = self.settings.upload_clean_dir / "broken.png"

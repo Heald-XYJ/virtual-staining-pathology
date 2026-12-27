@@ -35,7 +35,7 @@ from backend.app.core.errors import (
 )
 from backend.app.core.ids import new_task_id
 from backend.app.pipeline.slide_store import store_slide, validate_cleaned_path
-from backend.app.pipeline.tiler import TileManifest, extract_tiles, plan_tiles
+from backend.app.pipeline.tiler import TileManifest, TileSpec, extract_tiles, plan_tiles
 from backend.app.schemas.tasks import (
     CHOICE_QUEUE,
     CHOICE_RECHECK,
@@ -64,6 +64,9 @@ _OPTION_REPAIR_LABEL = "修复驱动后使用 GPU"
 _OPTION_DEGRADE_LABEL = "降级使用 CPU"
 _NETWORK_BLOCK_PREFIX = "网络检测失败，任务已阻断"
 _DRIVER_BLOCK_PREFIX = "检测到 GPU 但驱动异常"
+# 同进程直调下游渲染入口时传的清单相对路径与渲染输出子目录（§17.2）
+_MANIFEST_REL_PATH = "tiles/manifest.json"
+_RENDER_OUTPUT_DIRNAME = "rendered"
 
 # 各等待状态下允许提交的 choice（不匹配一律 409）；不在等待状态时不允许再选
 _ALLOWED_CHOICES: dict[str, tuple[str, ...]] = {
@@ -85,6 +88,8 @@ class TaskService:
     注意事项:
         - env 不传时才做环境检测，启动时只检测一次；运行期仅客户点「重新检测」时再检。
         - 构造时会跑一遍启动恢复（_recover），不要在同一目录上同时起多个实例。
+        - render_fn 是下游渲染入口（签名见 §17.1 的 render_tiles）：注入后切块完成即同进程直调；
+          不注入（None）就停在 ready，等外部调 start_rendering。
         - 退出前调用 close() 取消定时器。
     """
 
@@ -94,8 +99,11 @@ class TaskService:
         env: RuntimeEnvironment | None = None,
         scheduler: Scheduler | None = None,
         store: TaskStore | None = None,
+        render_fn: Callable[..., object] | None = None,
     ) -> None:
         self._settings = settings
+        # 下游渲染入口（同进程直调）：不注入就停在 ready，不自动推进（§17.2）
+        self._render_fn = render_fn
         self._env = env if env is not None else detect_runtime_environment(settings)
         if scheduler is None:
             # 名额 = 卡数 × 每卡并发；没有可用 GPU 时 GPU 名额为 0
@@ -816,9 +824,84 @@ class TaskService:
                 self._store.save(record)
         except VirtualStainingError as exc:
             self._fail_task(task_id, exc, stage="tiling")
+            return
         except Exception as exc:  # noqa: BLE001 - 线程入口：任何意外都要落 failed 并归还名额
             _logger.exception("切块阶段未预期异常: taskId=%s", task_id)
             self._fail_task(task_id, VirtualStainingError(f"切块阶段内部错误: {exc}"), stage="tiling")
+            return
+        # 切块完成 → ready：接着由本模块同进程直调下游渲染入口（§17.2）
+        self._invoke_render(task_id)
+
+    def _invoke_render(self, task_id: str) -> None:
+        """切块完成后本模块自己触发渲染：ready → rendering → 同进程直调 render_tiles。
+
+        注意事项:
+            - 没注入 render_fn 时直接返回，任务停在 ready（单测与渲染模块未接入时的默认行为）。
+            - 推进 rendering 由本方法自己调 start_rendering（顺手起 RENDER_TIMEOUT_MIN 超时定时器）。
+            - 渲染侧按约定在 finally 里调 release_device；这里再兜一层——入口抛异常、或返回后仍是
+              rendering（忘了回写），都由本方法代它回写终态，免得任务卡在 rendering 占着名额。
+        """
+        render_fn = self._render_fn
+        if render_fn is None:
+            return
+        try:
+            view = self.start_rendering(task_id)
+        except (StateConflictError, TaskNotFoundError) as exc:
+            # 状态不对或记录已被清理：不硬调下游，免得拿不到 manifest 与 device
+            _logger.warning("任务未能进入 rendering，跳过渲染入口: taskId=%s err=%s", task_id, exc)
+            return
+        with self._lock:
+            record = self._store.load(task_id)
+            tile_spec = TileSpec(
+                tile_size=record.tile_size,
+                overlap=record.overlap,
+                pyramid_level=record.pyramid_level,
+                channels=self._settings.tile_channels,
+            )
+            output_dir = self._store.task_dir(task_id) / _RENDER_OUTPUT_DIRNAME
+        try:
+            # 慢操作（分钟~小时级）：在锁外调，别把整台服务锁死
+            result = render_fn(
+                task_id=task_id,
+                manifest_path=_MANIFEST_REL_PATH,
+                device=view.get("device") or "cpu",
+                tile_spec=tile_spec,
+                output_dir=str(output_dir),
+            )
+        except Exception as exc:  # noqa: BLE001 - 线程入口：渲染入口任何异常都要落 failed 并归还名额
+            _logger.exception("渲染入口抛出未预期异常: taskId=%s", task_id)
+            self.release_device(task_id, succeeded=False, error={"message": f"渲染入口异常: {exc}"})
+            return
+        with self._lock:
+            still_rendering = self._store.load(task_id).status == "rendering"
+        if still_rendering:
+            succeeded, error = _read_render_result(result)
+            _logger.warning(
+                "渲染入口返回后未回写 release_device，按返回值兜底: taskId=%s succeeded=%s", task_id, succeeded
+            )
+            self.release_device(task_id, succeeded=succeeded, error=error)
+
+    def _dispatch_ready(self, task_id: str) -> None:
+        """重启后把停在 ready 的任务重新派给渲染入口（名额已随重启清零，先抢名额）。"""
+        if self._render_fn is None:
+            return
+        with self._lock:
+            record = self._store.load(task_id)
+            device = record.device or "cpu"
+        if self._scheduler.try_acquire(task_id, device):
+            thread = threading.Thread(
+                target=self._invoke_render,
+                args=(task_id,),
+                name=f"task-render-{task_id[:8]}",
+                daemon=True,
+            )
+            thread.start()
+            return
+        with self._lock:
+            record = self._store.load(task_id)
+            record.queue_position = self._scheduler.enqueue(task_id, device)
+            record.set_status("queued", _now(), note=f"重启恢复：等 {device} 名额，重新派发渲染")
+            self._store.save(record)
 
     def _fail_task(self, task_id: str, exc: VirtualStainingError, stage: str) -> None:
         """把任务置 failed（写 error），释放已占名额并唤醒同设备队首。"""
@@ -856,6 +939,7 @@ class TaskService:
         woken: list[str] = []
         blocked: list[str] = []
         resumed: list[tuple[str, bool]] = []
+        ready: list[str] = []
         with self._lock:
             for record in self._store.list_all():
                 if record.status in ("storing", "tiling", "rendering"):
@@ -892,6 +976,9 @@ class TaskService:
                 elif record.status in ("awaiting_network", "awaiting_driver"):
                     # 启动时已按最新环境重检过：障碍还在就继续等，障碍没了就接着往下走
                     blocked.append(record.task_id)
+                elif record.status == "ready":
+                    # 切块已完成、还没进渲染就重启了：等下面重新派发（未注入 render_fn 时保持不动）
+                    ready.append(record.task_id)
             # 排队任务按 createdAt 重新入队（FIFO），再尝试补进空闲名额
             for _, task_id, device in sorted(requeues, key=lambda item: item[0]):
                 record = self._store.load(task_id)
@@ -914,6 +1001,8 @@ class TaskService:
             self._start_woken(task_id)
         for task_id, has_slot in resumed:
             self._start_storage_thread(task_id, has_slot)
+        for task_id in ready:
+            self._dispatch_ready(task_id)
         # 上次进程里已经过期的选择：立即按超时自动排队（内部会启动落盘线程）
         self.sweep_timeouts(now)
 
@@ -946,6 +1035,19 @@ def _normalize_render_error(error: dict | None) -> dict:
         "retryable": bool(payload.get("retryable", False)),
         "stage": "rendering",
     }
+
+
+def _read_render_result(result: object) -> tuple[bool, dict | None]:
+    """读渲染入口返回值里的 succeeded / error（兼容 dict 与带同名属性的对象）。"""
+    if isinstance(result, dict):
+        succeeded = result.get("succeeded")
+        error = result.get("error")
+    else:
+        succeeded = getattr(result, "succeeded", None)
+        error = getattr(result, "error", None)
+    if error is None or isinstance(error, dict):
+        return bool(succeeded), error
+    return bool(succeeded), {"message": str(error)}
 
 
 def _block_error(code: ErrorCode, message: str, stage: str) -> dict:

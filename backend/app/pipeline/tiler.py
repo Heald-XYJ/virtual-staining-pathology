@@ -59,6 +59,26 @@ class TilePlan:
     padded_px: dict | None = None
 
 
+@dataclass(frozen=True)
+class TileSpec:
+    """切块规格：同进程直调渲染入口 render_tiles 时由 TaskService 下发的只读参数。
+
+    示例:
+        >>> TileSpec(tile_size=512, overlap=64).channels
+        1
+
+    注意事项:
+        - 字段与 manifest.json 的 tileSpec 一一对应（tileSize / overlap / pyramidLevel / channels），
+          渲染侧从入参拿到的和从 manifest 读到的必须是同一套值。
+        - channels 跟着 TILE_CHANNELS 走（暂定 1=灰度）；算法侧训练约定定了以后只改配置默认值。
+    """
+
+    tile_size: int = 512
+    overlap: int = 64
+    pyramid_level: int = 0
+    channels: int = 1
+
+
 @dataclass
 class _TileEntry:
     """manifest.json 里的一条切块记录（含跳过与失败信息）。"""

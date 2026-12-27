@@ -249,3 +249,14 @@ dist/
 # ===== 本地环境与配置 =====
 .env
 *.log
+
+# ===== 本项目追加（虚拟染色平台）=====
+dataset/
+.pylibs/
+qc/
+交图_中文版/
+__incoming/
+*.zip
+项目报告.pdf
+verify_pairs.html
+report.json

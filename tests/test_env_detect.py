@@ -29,8 +29,12 @@ from backend.app.services.env_detect import (
 )
 
 
-def _completed(args: list[str], returncode: int = 0, stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess:
-    return subprocess.CompletedProcess(args=args, returncode=returncode, stdout=stdout, stderr=stderr)
+def _completed(
+    args: list[str], returncode: int = 0, stdout: str = "", stderr: str = ""
+) -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess(
+        args=args, returncode=returncode, stdout=stdout, stderr=stderr
+    )
 
 
 class GpuParsingTests(unittest.TestCase):
@@ -45,14 +49,20 @@ class GpuParsingTests(unittest.TestCase):
         self.assertEqual(
             _parse_nvidia_smi_gpus(text),
             (
-                GpuDevice(index=0, model="NVIDIA GeForce RTX 4090", vram_total_mb=24564),
+                GpuDevice(
+                    index=0, model="NVIDIA GeForce RTX 4090", vram_total_mb=24564
+                ),
                 GpuDevice(index=1, model="NVIDIA A100-SXM4-80GB", vram_total_mb=81920),
             ),
         )
 
     def test_parse_cuda_version_success_and_timeout(self):
-        proc = _completed(["nvidia-smi"], stdout="| NVIDIA-SMI 550.54  CUDA Version: 12.4 |\n")
-        with mock.patch("backend.app.services.env_detect.subprocess.run", return_value=proc):
+        proc = _completed(
+            ["nvidia-smi"], stdout="| NVIDIA-SMI 550.54  CUDA Version: 12.4 |\n"
+        )
+        with mock.patch(
+            "backend.app.services.env_detect.subprocess.run", return_value=proc
+        ):
             self.assertEqual(_parse_cuda_version(), "12.4")
         with mock.patch(
             "backend.app.services.env_detect.subprocess.run",
@@ -66,9 +76,13 @@ class DetectGpuTests(unittest.TestCase):
         def fake_run(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
             if "--query-gpu=name,memory.total" in args:
                 return _completed(args, stdout="NVIDIA GeForce RTX 4090, 24564\n")
-            return _completed(args, stdout="| NVIDIA-SMI 550.54  CUDA Version: 12.4 |\n")
+            return _completed(
+                args, stdout="| NVIDIA-SMI 550.54  CUDA Version: 12.4 |\n"
+            )
 
-        with mock.patch("backend.app.services.env_detect.subprocess.run", side_effect=fake_run) as run:
+        with mock.patch(
+            "backend.app.services.env_detect.subprocess.run", side_effect=fake_run
+        ) as run:
             info = _detect_gpu()
         self.assertTrue(info.has_gpu)
         self.assertEqual(
@@ -108,7 +122,9 @@ class DetectGpuTests(unittest.TestCase):
             returncode=9,
             stderr="\nNVIDIA-SMI has failed because it could not communicate with the driver.\n第二行\n",
         )
-        with mock.patch("backend.app.services.env_detect.subprocess.run", return_value=proc):
+        with mock.patch(
+            "backend.app.services.env_detect.subprocess.run", return_value=proc
+        ):
             info = _detect_gpu()
         self.assertFalse(info.has_gpu)
         self.assertEqual(
@@ -119,7 +135,9 @@ class DetectGpuTests(unittest.TestCase):
 
     def test_detect_gpu_empty_output(self):
         proc = _completed(["nvidia-smi"], stdout="")
-        with mock.patch("backend.app.services.env_detect.subprocess.run", return_value=proc):
+        with mock.patch(
+            "backend.app.services.env_detect.subprocess.run", return_value=proc
+        ):
             info = _detect_gpu()
         self.assertFalse(info.has_gpu)
         self.assertEqual(info.detect_error, "nvidia-smi 未报告任何 GPU")
@@ -129,10 +147,19 @@ class DetectGpuTests(unittest.TestCase):
 class DetectCpuTests(unittest.TestCase):
     def test_detect_cpu_without_psutil(self):
         with (
-            mock.patch("backend.app.services.env_detect.platform.processor", return_value=""),
-            mock.patch("backend.app.services.env_detect.platform.machine", return_value="AMD64"),
-            mock.patch("backend.app.services.env_detect.os.cpu_count", return_value=None),
-            mock.patch("backend.app.services.env_detect.importlib.util.find_spec", return_value=None),
+            mock.patch(
+                "backend.app.services.env_detect.platform.processor", return_value=""
+            ),
+            mock.patch(
+                "backend.app.services.env_detect.platform.machine", return_value="AMD64"
+            ),
+            mock.patch(
+                "backend.app.services.env_detect.os.cpu_count", return_value=None
+            ),
+            mock.patch(
+                "backend.app.services.env_detect.importlib.util.find_spec",
+                return_value=None,
+            ),
         ):
             info = _detect_cpu()
         self.assertEqual(info, CpuInfo(model="AMD64", count=0, mem_total_mb=None))
@@ -141,20 +168,32 @@ class DetectCpuTests(unittest.TestCase):
         fake_psutil = mock.MagicMock()
         fake_psutil.virtual_memory.return_value.total = 8 * 1024**3
         with (
-            mock.patch("backend.app.services.env_detect.platform.processor", return_value="x86_64"),
+            mock.patch(
+                "backend.app.services.env_detect.platform.processor",
+                return_value="x86_64",
+            ),
             mock.patch("backend.app.services.env_detect.os.cpu_count", return_value=4),
-            mock.patch("backend.app.services.env_detect.importlib.util.find_spec", return_value=object()),
+            mock.patch(
+                "backend.app.services.env_detect.importlib.util.find_spec",
+                return_value=object(),
+            ),
             mock.patch.dict(sys.modules, {"psutil": fake_psutil}),
         ):
             info = _detect_cpu()
-        self.assertEqual((info.model, info.count, info.mem_total_mb), ("x86_64", 4, 8192))
+        self.assertEqual(
+            (info.model, info.count, info.mem_total_mb), ("x86_64", 4, 8192)
+        )
 
 
 class NetworkProbeTests(unittest.TestCase):
     def test_local_ipv4_filters_loopback_and_deduplicates(self):
         with mock.patch(
             "backend.app.services.env_detect.socket.gethostbyname_ex",
-            return_value=("host", [], ["127.0.0.1", "10.0.0.2", "10.0.0.1", "10.0.0.2"]),
+            return_value=(
+                "host",
+                [],
+                ["127.0.0.1", "10.0.0.2", "10.0.0.1", "10.0.0.2"],
+            ),
         ):
             self.assertEqual(_local_ipv4_addresses(), ("10.0.0.1", "10.0.0.2"))
 
@@ -168,8 +207,14 @@ class NetworkProbeTests(unittest.TestCase):
     def test_probe_target_success_measures_rtt(self):
         conn = mock.MagicMock()
         with (
-            mock.patch("backend.app.services.env_detect.socket.create_connection", return_value=conn) as create,
-            mock.patch("backend.app.services.env_detect.time.monotonic", side_effect=[10.0, 10.012]),
+            mock.patch(
+                "backend.app.services.env_detect.socket.create_connection",
+                return_value=conn,
+            ) as create,
+            mock.patch(
+                "backend.app.services.env_detect.time.monotonic",
+                side_effect=[10.0, 10.012],
+            ),
         ):
             probe = _probe_target("example.com:443", 1.5)
         create.assert_called_once_with(("example.com", 443), timeout=1.5)
@@ -187,7 +232,9 @@ class NetworkProbeTests(unittest.TestCase):
         self.assertTrue(probe.ok)
 
     def test_probe_target_rejects_invalid_port_without_connecting(self):
-        with mock.patch("backend.app.services.env_detect.socket.create_connection") as create:
+        with mock.patch(
+            "backend.app.services.env_detect.socket.create_connection"
+        ) as create:
             probe = _probe_target("example.com:abc", 1.0)
         create.assert_not_called()
         self.assertFalse(probe.ok)
@@ -210,11 +257,18 @@ class DetectNetworkTests(unittest.TestCase):
         self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
     def test_detect_network_success_with_probe(self):
-        settings = Settings(network_probe_target="10.0.0.1:443", network_probe_timeout_s=1.5)
+        settings = Settings(
+            network_probe_target="10.0.0.1:443", network_probe_timeout_s=1.5
+        )
         probe = NetworkProbe(target="10.0.0.1:443", ok=True, rtt_ms=3.2)
         with (
-            mock.patch("backend.app.services.env_detect._local_ipv4_addresses", return_value=("10.0.0.2",)),
-            mock.patch("backend.app.services.env_detect._probe_target", return_value=probe) as probe_fn,
+            mock.patch(
+                "backend.app.services.env_detect._local_ipv4_addresses",
+                return_value=("10.0.0.2",),
+            ),
+            mock.patch(
+                "backend.app.services.env_detect._probe_target", return_value=probe
+            ) as probe_fn,
         ):
             info = _detect_network(settings, self.now)
         probe_fn.assert_called_once_with("10.0.0.1:443", 1.5)
@@ -228,8 +282,13 @@ class DetectNetworkTests(unittest.TestCase):
         settings = Settings(network_probe_target="10.0.0.1:443")
         failed = NetworkProbe(target="10.0.0.1:443", ok=False, error="连接失败")
         with (
-            mock.patch("backend.app.services.env_detect._local_ipv4_addresses", return_value=("10.0.0.2",)),
-            mock.patch("backend.app.services.env_detect._probe_target", return_value=failed),
+            mock.patch(
+                "backend.app.services.env_detect._local_ipv4_addresses",
+                return_value=("10.0.0.2",),
+            ),
+            mock.patch(
+                "backend.app.services.env_detect._probe_target", return_value=failed
+            ),
         ):
             info = _detect_network(settings, self.now)
         self.assertFalse(info.ok)
@@ -238,7 +297,9 @@ class DetectNetworkTests(unittest.TestCase):
     def test_detect_network_without_interface_skips_probe(self):
         settings = Settings(network_probe_target=None)
         with (
-            mock.patch("backend.app.services.env_detect._local_ipv4_addresses", return_value=()),
+            mock.patch(
+                "backend.app.services.env_detect._local_ipv4_addresses", return_value=()
+            ),
             mock.patch("backend.app.services.env_detect._probe_target") as probe_fn,
         ):
             info = _detect_network(settings, self.now)
@@ -267,7 +328,9 @@ class RuntimeEnvironmentTests(unittest.TestCase):
         with (
             mock.patch("backend.app.services.env_detect._detect_cpu", return_value=cpu),
             mock.patch("backend.app.services.env_detect._detect_gpu", return_value=gpu),
-            mock.patch("backend.app.services.env_detect._detect_network", return_value=network),
+            mock.patch(
+                "backend.app.services.env_detect._detect_network", return_value=network
+            ),
         ):
             env = detect_runtime_environment(Settings())
         self.assertIsInstance(env, RuntimeEnvironment)
@@ -278,7 +341,9 @@ class RuntimeEnvironmentTests(unittest.TestCase):
 
         data = env.to_dict()
         self.assertEqual(set(data), {"checkedAt", "cpu", "gpu", "network"})
-        self.assertEqual(data["cpu"], {"model": "Fake CPU", "count": 8, "memTotalMB": 16384})
+        self.assertEqual(
+            data["cpu"], {"model": "Fake CPU", "count": 8, "memTotalMB": 16384}
+        )
         self.assertEqual(
             data["gpu"],
             {
@@ -294,7 +359,12 @@ class RuntimeEnvironmentTests(unittest.TestCase):
             {
                 "ok": True,
                 "interfaces": ["192.168.1.10"],
-                "probe": {"target": "example.com:443", "ok": True, "rttMs": 12.5, "error": None},
+                "probe": {
+                    "target": "example.com:443",
+                    "ok": True,
+                    "rttMs": 12.5,
+                    "error": None,
+                },
                 "checkedAt": "2026-01-01T00:00:00+00:00",
                 "detail": None,
             },
@@ -303,5 +373,3 @@ class RuntimeEnvironmentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-

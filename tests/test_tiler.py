@@ -12,7 +12,6 @@ from PIL import Image
 
 from backend.app.core.errors import ErrorCode, ValidationError, VirtualStainingError
 from backend.app.pipeline.tiler import TileManifest, extract_tiles, plan_tiles
-
 from tests.helpers import make_settings, write_png
 
 _TASK_ID = "0f8fad5b-d9cb-469f-a165-70867728950e"
@@ -34,10 +33,14 @@ class PlanTilesTests(unittest.TestCase):
         self.assertFalse(first.padded)
         self.assertIsNone(first.padded_px)
         self.assertTrue(third.padded)
-        self.assertEqual(third.padded_px, {"left": 0, "top": 0, "right": 408, "bottom": 0})
+        self.assertEqual(
+            third.padded_px, {"left": 0, "top": 0, "right": 408, "bottom": 0}
+        )
         last = plans[-1]
         self.assertEqual((last.x0, last.y0, last.x1, last.y1), (896, 448, 1000, 800))
-        self.assertEqual(last.padded_px, {"left": 0, "top": 0, "right": 408, "bottom": 160})
+        self.assertEqual(
+            last.padded_px, {"left": 0, "top": 0, "right": 408, "bottom": 160}
+        )
 
     def test_overlap_is_10_to_20_percent(self):
         plans = plan_tiles(2000, 2000, 512, 64)
@@ -55,7 +58,9 @@ class PlanTilesTests(unittest.TestCase):
     def test_small_image_single_padded_tile(self):
         plans = plan_tiles(100, 50, 512, 64)
         self.assertEqual(len(plans), 1)
-        self.assertEqual(plans[0].padded_px, {"left": 0, "top": 0, "right": 412, "bottom": 462})
+        self.assertEqual(
+            plans[0].padded_px, {"left": 0, "top": 0, "right": 412, "bottom": 462}
+        )
 
     def test_pyramid_level_not_supported(self):
         with self.assertRaises(VirtualStainingError) as ctx:
@@ -131,7 +136,9 @@ class ExtractTilesTests(unittest.TestCase):
     def test_bg_skip_disabled_writes_background_tiles(self):
         manifest, _ = self._extract(color=(255, 255, 255), bg_skip_enabled=False)
         self.assertEqual(manifest.tiles_skipped, 0)
-        self.assertEqual(sum(1 for t in manifest.tiles if t.tile_path), manifest.tiles_total)
+        self.assertEqual(
+            sum(1 for t in manifest.tiles if t.tile_path), manifest.tiles_total
+        )
 
     def test_rgb_channel_mode(self):
         manifest, _ = self._extract(size=(300, 300), tile_channels=3)
@@ -143,7 +150,7 @@ class ExtractTilesTests(unittest.TestCase):
         original_save = Image.Image.save
         attempts = {"count": 0}
 
-        def flaky_save(self, fp, format=None, **params):  # noqa: A002 - 对应 PIL 的签名
+        def flaky_save(self, fp, format=None, **params):  # 对应 PIL 的签名
             if "L0_0000_0001" in str(fp):
                 attempts["count"] += 1
                 raise OSError("模拟磁盘写失败")
@@ -164,7 +171,9 @@ class ExtractTilesTests(unittest.TestCase):
 
     def test_manifest_round_trip(self):
         manifest, _ = self._extract()
-        data = json.loads((self.out_dir / "tiles" / "manifest.json").read_text(encoding="utf-8"))
+        data = json.loads(
+            (self.out_dir / "tiles" / "manifest.json").read_text(encoding="utf-8")
+        )
         again = TileManifest.from_dict(data)
         self.assertEqual(again.to_dict(), manifest.to_dict())
         self.assertEqual(again.tiles_total, manifest.tiles_total)

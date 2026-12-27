@@ -148,9 +148,19 @@ class TaskService:
             - 入参不合法抛 ValidationError；cleanedPath 不可用抛 ArtifactError；金字塔层非 0 抛 20002。
         """
         self._validate_submit_request(request)
-        tile_size = request.tile_size if request.tile_size is not None else self._settings.tile_size
-        overlap = request.overlap if request.overlap is not None else self._settings.tile_overlap
-        pyramid_level = request.pyramid_level if request.pyramid_level is not None else 0
+        tile_size = (
+            request.tile_size
+            if request.tile_size is not None
+            else self._settings.tile_size
+        )
+        overlap = (
+            request.overlap
+            if request.overlap is not None
+            else self._settings.tile_overlap
+        )
+        pyramid_level = (
+            request.pyramid_level if request.pyramid_level is not None else 0
+        )
         _validate_tile_spec(tile_size, overlap, pyramid_level)
         # 交付路径先快速校验一次：明显不可用的路径直接 400，不留一个注定失败的任务
         validate_cleaned_path(request.cleaned_path, self._settings)
@@ -160,7 +170,9 @@ class TaskService:
         with self._lock:
             if self._closed:
                 raise StateConflictError("服务已关闭，不再受理新任务")
-            record = TaskRecord.new(task_id=task_id, upload_id=request.upload_id.strip(), now=now)
+            record = TaskRecord.new(
+                task_id=task_id, upload_id=request.upload_id.strip(), now=now
+            )
             record.cleaned_path = request.cleaned_path.strip()
             record.expected_md5 = request.md5.strip().lower() if request.md5 else None
             # modelVersion 没传就走配置默认值（D-10），回填进 task.json 便于追溯
@@ -286,7 +298,10 @@ class TaskService:
             if self._closed:
                 return transitioned
             for record in self._store.list_all():
-                if record.status != "awaiting_choice" or record.choice_deadline_at is None:
+                if (
+                    record.status != "awaiting_choice"
+                    or record.choice_deadline_at is None
+                ):
                     continue
                 if current < record.choice_deadline_at:
                     continue
@@ -294,10 +309,14 @@ class TaskService:
                 record.choice = CHOICE_QUEUE
                 record.choice_source = "timeout"
                 record.device = "gpu"
-                record.set_status("storing", current, note="超时未选择，自动转入 GPU 排队")
+                record.set_status(
+                    "storing", current, note="超时未选择，自动转入 GPU 排队"
+                )
                 self._store.save(record)
                 transitioned.append(record.task_id)
-                starts.append((record.task_id, self._scheduler.try_acquire(record.task_id, "gpu")))
+                starts.append(
+                    (record.task_id, self._scheduler.try_acquire(record.task_id, "gpu"))
+                )
         for task_id, has_slot in starts:
             self._start_storage_thread(task_id, has_slot)
         return transitioned
@@ -346,7 +365,9 @@ class TaskService:
                     "stage": "rendering",
                 }
                 if record.retain_until is None:
-                    record.retain_until = current + timedelta(days=self._settings.retain_days)
+                    record.retain_until = current + timedelta(
+                        days=self._settings.retain_days
+                    )
                 record.set_status("failed", current, note="渲染超时，自动释放设备名额")
                 self._store.save(record)
                 timed_out.append(record.task_id)
@@ -370,7 +391,9 @@ class TaskService:
             if record.status == "rendering":
                 return record.to_dict()
             if record.status != "ready":
-                raise StateConflictError(f"任务当前状态为 {record.status}，只有 ready 才能进入 rendering")
+                raise StateConflictError(
+                    f"任务当前状态为 {record.status}，只有 ready 才能进入 rendering"
+                )
             now = _now()
             record.render_started_at = now
             record.set_status("rendering", now, note="下游开始渲染")
@@ -380,7 +403,9 @@ class TaskService:
                 self._arm_render_timer(task_id, timeout_s)
             return record.to_dict()
 
-    def release_device(self, task_id: str, succeeded: bool, error: dict | None = None) -> dict:
+    def release_device(
+        self, task_id: str, succeeded: bool, error: dict | None = None
+    ) -> dict:
         """下游渲染结束后回写终态（succeeded / failed）并释放设备名额、唤醒队首。
 
         参数:
@@ -405,12 +430,16 @@ class TaskService:
             if record.status in ("succeeded", "failed"):
                 return record.to_dict()
             if record.status != "rendering":
-                raise StateConflictError(f"任务当前状态为 {record.status}，只有 rendering 才能回写终态")
+                raise StateConflictError(
+                    f"任务当前状态为 {record.status}，只有 rendering 才能回写终态"
+                )
             if succeeded:
                 record.set_status("succeeded", now, note="渲染完成")
             else:
                 record.error = _normalize_render_error(error)
-                record.set_status("failed", now, note=f"渲染失败: {record.error['message']}")
+                record.set_status(
+                    "failed", now, note=f"渲染失败: {record.error['message']}"
+                )
             self._store.save(record)
             view = record.to_dict()
             # 渲染已正常回写：撤掉渲染超时兜底定时器
@@ -454,20 +483,27 @@ class TaskService:
                 raise ValidationError(f"{name} 必须是非空字符串")
         # modelVersion 选填：None 走 MODEL_VERSION_DEFAULT；传了就必须是非空字符串
         if request.model_version is not None and (
-            not isinstance(request.model_version, str) or not request.model_version.strip()
+            not isinstance(request.model_version, str)
+            or not request.model_version.strip()
         ):
             raise ValidationError("modelVersion 必须是非空字符串或 null")
         if not isinstance(request.render_params, dict):
             raise ValidationError("renderParams 必须是 JSON 对象")
-        if request.md5 is not None and (not isinstance(request.md5, str) or not request.md5.strip()):
+        if request.md5 is not None and (
+            not isinstance(request.md5, str) or not request.md5.strip()
+        ):
             raise ValidationError("md5 必须是非空字符串或 null")
-        for name, value in (
+        for field_name, int_value in (
             ("tileSize", request.tile_size),
             ("overlap", request.overlap),
             ("pyramidLevel", request.pyramid_level),
         ):
-            if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
-                raise ValidationError(f"{name} 必须是整数或 null，当前值: {value!r}")
+            if int_value is not None and (
+                isinstance(int_value, bool) or not isinstance(int_value, int)
+            ):
+                raise ValidationError(
+                    f"{field_name} 必须是整数或 null，当前值: {int_value!r}"
+                )
 
     def _decide_device(self) -> tuple[str, str | None, str | None]:
         """按策略 + 环境 + 当前名额给出 (decision, device, degradeReason)。
@@ -515,7 +551,9 @@ class TaskService:
                 self._env.gpu.detect_error or "GPU 驱动异常",
                 "gpu",
             )
-            record.set_status("awaiting_driver", now, note="检测到 GPU 但驱动异常，等待客户选择")
+            record.set_status(
+                "awaiting_driver", now, note="检测到 GPU 但驱动异常，等待客户选择"
+            )
             self._store.save(record)
             return self._driver_prompt(record), None
 
@@ -543,6 +581,9 @@ class TaskService:
                 self._arm_choice_timer(record.task_id, self._settings.choice_timeout_s)
             return self._choice_prompt(record), None
 
+        if device is None:
+            # 到不了这里：_decide_device 只有 awaiting_driver 分支返回 None，而它已提前返回
+            raise VirtualStainingError("设备判定结果缺失")
         record.device = device
         record.degrade_reason = degrade_reason
         record.set_status("storing", now, note=_storing_note(device, degrade_reason))
@@ -560,7 +601,9 @@ class TaskService:
             "choiceDeadlineAt": None,
         }, has_slot
 
-    def _apply_choice(self, record: TaskRecord, choice: str, now: datetime) -> bool | None:
+    def _apply_choice(
+        self, record: TaskRecord, choice: str, now: datetime
+    ) -> bool | None:
         """锁内：执行一个已通过状态校验的 choice，返回落盘标记（None = 不落盘）。"""
         if choice in (CHOICE_REPAIR_DRIVER, CHOICE_RECHECK):
             # 这两项都是「重新检测」动作：记下客户选择 → 重检环境 → 按最新环境重新判定
@@ -657,11 +700,21 @@ class TaskService:
             "message": _NO_GPU_MESSAGE,
             "options": [
                 # queuePosition 是「若选排队」的预计位置：当前排队人数 + 1
-                {"choice": CHOICE_QUEUE, "label": _OPTION_QUEUE_LABEL, "queuePosition": snap.gpu_queued + 1},
-                {"choice": CHOICE_SWITCH_CPU, "label": _OPTION_CPU_LABEL, "hint": _CPU_SLOW_NOTICE},
+                {
+                    "choice": CHOICE_QUEUE,
+                    "label": _OPTION_QUEUE_LABEL,
+                    "queuePosition": snap.gpu_queued + 1,
+                },
+                {
+                    "choice": CHOICE_SWITCH_CPU,
+                    "label": _OPTION_CPU_LABEL,
+                    "hint": _CPU_SLOW_NOTICE,
+                },
             ],
             "choiceDeadlineAt": (
-                record.choice_deadline_at.isoformat() if record.choice_deadline_at else None
+                record.choice_deadline_at.isoformat()
+                if record.choice_deadline_at
+                else None
             ),
         }
 
@@ -671,7 +724,9 @@ class TaskService:
     def _arm_render_timer(self, task_id: str, delay_s: float) -> None:
         self._arm_timer(task_id, delay_s, self._on_render_timer)
 
-    def _arm_timer(self, task_id: str, delay_s: float, callback: Callable[[str], None]) -> None:
+    def _arm_timer(
+        self, task_id: str, delay_s: float, callback: Callable[[str], None]
+    ) -> None:
         if delay_s <= 0:
             return
         # 顺手清掉已经结束的定时器，避免列表无限增长
@@ -694,14 +749,14 @@ class TaskService:
         # 定时器线程里不能把异常抛丢：记录日志后由下一次扫描或重启恢复兜底
         try:
             self.sweep_timeouts()
-        except Exception:  # noqa: BLE001 - 线程入口必须兜底记录
+        except Exception:  # 线程入口必须兜底记录
             _logger.exception("选择超时扫描失败: taskId=%s", task_id)
 
     def _on_render_timer(self, task_id: str) -> None:
         # 定时器线程里不能把异常抛丢：记录日志后由下一次扫描或重启恢复兜底
         try:
             self.sweep_render_timeouts()
-        except Exception:  # noqa: BLE001 - 线程入口必须兜底记录
+        except Exception:  # 线程入口必须兜底记录
             _logger.exception("渲染超时扫描失败: taskId=%s", task_id)
 
     def _start_storage_thread(self, task_id: str, has_slot: bool) -> None:
@@ -739,9 +794,13 @@ class TaskService:
         except OSError as exc:
             self._fail_task(task_id, StorageError(f"落盘失败: {exc}"), stage="storing")
             return
-        except Exception as exc:  # noqa: BLE001 - 线程入口：任何意外都要落 failed 并归还名额
+        except Exception as exc:  # 线程入口：任何意外都要落 failed 并归还名额
             _logger.exception("落盘阶段未预期异常: taskId=%s", task_id)
-            self._fail_task(task_id, VirtualStainingError(f"落盘阶段内部错误: {exc}"), stage="storing")
+            self._fail_task(
+                task_id,
+                VirtualStainingError(f"落盘阶段内部错误: {exc}"),
+                stage="storing",
+            )
             return
 
         with self._lock:
@@ -768,7 +827,9 @@ class TaskService:
             record = self._store.load(task_id)
             position = self._scheduler.enqueue(task_id, device)
             record.queue_position = position
-            record.set_status("queued", _now(), note=f"进入 {device} 队列，第 {position} 位")
+            record.set_status(
+                "queued", _now(), note=f"进入 {device} 队列，第 {position} 位"
+            )
             self._store.save(record)
         # 入队后补位一次：若刚才那一瞬间名额被释放，这里立刻顶上，避免「名额空着、任务卡在队里」
         woken = self._scheduler.acquire_from_queue(device)
@@ -787,7 +848,11 @@ class TaskService:
             return
         if record.status != "queued":
             # 状态不符（例如已被其它路径终结）：归还名额，继续喂下一个
-            _logger.warning("被唤醒的任务状态异常，跳过: taskId=%s status=%s", task_id, record.status)
+            _logger.warning(
+                "被唤醒的任务状态异常，跳过: taskId=%s status=%s",
+                task_id,
+                record.status,
+            )
             woken = self._scheduler.release(task_id)
             if woken is not None:
                 self._start_woken(woken)
@@ -810,7 +875,13 @@ class TaskService:
                 storage_path = record.storage_path or ""
             # 慢操作（规划 + 逐块裁剪写盘）在锁外做
             plans = plan_tiles(width, height, tile_size, overlap, level)
-            manifest = extract_tiles(task_id, storage_path, plans, self._store.task_dir(task_id), self._settings)
+            manifest = extract_tiles(
+                task_id,
+                storage_path,
+                plans,
+                self._store.task_dir(task_id),
+                self._settings,
+            )
             with self._lock:
                 record = self._store.load(task_id)
                 record.tiles_total = manifest.tiles_total
@@ -825,9 +896,13 @@ class TaskService:
         except VirtualStainingError as exc:
             self._fail_task(task_id, exc, stage="tiling")
             return
-        except Exception as exc:  # noqa: BLE001 - 线程入口：任何意外都要落 failed 并归还名额
+        except Exception as exc:  # 线程入口：任何意外都要落 failed 并归还名额
             _logger.exception("切块阶段未预期异常: taskId=%s", task_id)
-            self._fail_task(task_id, VirtualStainingError(f"切块阶段内部错误: {exc}"), stage="tiling")
+            self._fail_task(
+                task_id,
+                VirtualStainingError(f"切块阶段内部错误: {exc}"),
+                stage="tiling",
+            )
             return
         # 切块完成 → ready：接着由本模块同进程直调下游渲染入口（§17.2）
         self._invoke_render(task_id)
@@ -848,7 +923,9 @@ class TaskService:
             view = self.start_rendering(task_id)
         except (StateConflictError, TaskNotFoundError) as exc:
             # 状态不对或记录已被清理：不硬调下游，免得拿不到 manifest 与 device
-            _logger.warning("任务未能进入 rendering，跳过渲染入口: taskId=%s err=%s", task_id, exc)
+            _logger.warning(
+                "任务未能进入 rendering，跳过渲染入口: taskId=%s err=%s", task_id, exc
+            )
             return
         with self._lock:
             record = self._store.load(task_id)
@@ -868,16 +945,20 @@ class TaskService:
                 tile_spec=tile_spec,
                 output_dir=str(output_dir),
             )
-        except Exception as exc:  # noqa: BLE001 - 线程入口：渲染入口任何异常都要落 failed 并归还名额
+        except Exception as exc:  # 线程入口：渲染入口任何异常都要落 failed 并归还名额
             _logger.exception("渲染入口抛出未预期异常: taskId=%s", task_id)
-            self.release_device(task_id, succeeded=False, error={"message": f"渲染入口异常: {exc}"})
+            self.release_device(
+                task_id, succeeded=False, error={"message": f"渲染入口异常: {exc}"}
+            )
             return
         with self._lock:
             still_rendering = self._store.load(task_id).status == "rendering"
         if still_rendering:
             succeeded, error = _read_render_result(result)
             _logger.warning(
-                "渲染入口返回后未回写 release_device，按返回值兜底: taskId=%s succeeded=%s", task_id, succeeded
+                "渲染入口返回后未回写 release_device，按返回值兜底: taskId=%s succeeded=%s",
+                task_id,
+                succeeded,
             )
             self.release_device(task_id, succeeded=succeeded, error=error)
 
@@ -900,7 +981,9 @@ class TaskService:
         with self._lock:
             record = self._store.load(task_id)
             record.queue_position = self._scheduler.enqueue(task_id, device)
-            record.set_status("queued", _now(), note=f"重启恢复：等 {device} 名额，重新派发渲染")
+            record.set_status(
+                "queued", _now(), note=f"重启恢复：等 {device} 名额，重新派发渲染"
+            )
             self._store.save(record)
 
     def _fail_task(self, task_id: str, exc: VirtualStainingError, stage: str) -> None:
@@ -921,8 +1004,12 @@ class TaskService:
                 record.queue_position = None
                 if record.retain_until is None:
                     # 未走到落盘也要设保留期，否则清理器会永远跳过该失败任务
-                    record.retain_until = now + timedelta(days=self._settings.retain_days)
-                record.set_status("failed", now, note=f"{stage} 阶段失败: {exc.message}")
+                    record.retain_until = now + timedelta(
+                        days=self._settings.retain_days
+                    )
+                record.set_status(
+                    "failed", now, note=f"{stage} 阶段失败: {exc.message}"
+                )
                 try:
                     self._store.save(record)
                 except OSError:
@@ -951,17 +1038,24 @@ class TaskService:
                     }
                     record.queue_position = None
                     if record.retain_until is None:
-                        record.retain_until = now + timedelta(days=self._settings.retain_days)
+                        record.retain_until = now + timedelta(
+                            days=self._settings.retain_days
+                        )
                     record.set_status("failed", now, note="服务重启中断")
                     self._store.save(record)
-                elif record.status == "awaiting_choice" and record.choice_deadline_at is not None:
+                elif (
+                    record.status == "awaiting_choice"
+                    and record.choice_deadline_at is not None
+                ):
                     remaining = (record.choice_deadline_at - now).total_seconds()
                     if remaining > 0:
                         arms.append((record.task_id, remaining))
                     # 已到期的交给下面的 sweep_timeouts 统一处理
                 elif record.status == "queued":
                     if record.device in ("gpu", "cpu"):
-                        requeues.append((record.created_at, record.task_id, record.device))
+                        requeues.append(
+                            (record.created_at, record.task_id, record.device)
+                        )
                     else:
                         record.error = {
                             "code": int(ErrorCode.INTERNAL_ERROR),
@@ -970,7 +1064,9 @@ class TaskService:
                             "stage": "queued",
                         }
                         if record.retain_until is None:
-                            record.retain_until = now + timedelta(days=self._settings.retain_days)
+                            record.retain_until = now + timedelta(
+                                days=self._settings.retain_days
+                            )
                         record.set_status("failed", now, note="重启恢复：排队记录损坏")
                         self._store.save(record)
                 elif record.status in ("awaiting_network", "awaiting_driver"):
@@ -986,10 +1082,10 @@ class TaskService:
                 self._store.save(record)
             for device in ("gpu", "cpu"):
                 while True:
-                    task_id = self._scheduler.acquire_from_queue(device)
-                    if task_id is None:
+                    queued_id = self._scheduler.acquire_from_queue(device)
+                    if queued_id is None:
                         break
-                    woken.append(task_id)
+                    woken.append(queued_id)
             # 被环境阻断过的任务：按刚检出的环境重判一次（_advance 内部会存盘）
             for task_id in blocked:
                 _, has_slot = self._advance(self._store.load(task_id), now)
@@ -1017,7 +1113,11 @@ def _validate_tile_spec(tile_size: int, overlap: int, pyramid_level: int) -> Non
         )
     min_overlap = (tile_size * 10 + 99) // 100
     max_overlap = (tile_size * 20) // 100
-    if isinstance(overlap, bool) or not isinstance(overlap, int) or not (min_overlap <= overlap <= max_overlap):
+    if (
+        isinstance(overlap, bool)
+        or not isinstance(overlap, int)
+        or not (min_overlap <= overlap <= max_overlap)
+    ):
         raise ValidationError(
             f"overlap 必须在 {min_overlap}~{max_overlap}（tileSize 的 10%~20%），当前值: {overlap!r}"
         )

@@ -70,14 +70,20 @@ def make_settings(tmp: Path, **overrides) -> Settings:
     return Settings(**fields)
 
 
-def write_png(path: Path, size: tuple[int, int] = (600, 520), color: tuple[int, int, int] = (128, 128, 128)) -> Path:
+def write_png(
+    path: Path,
+    size: tuple[int, int] = (600, 520),
+    color: tuple[int, int, int] = (128, 128, 128),
+) -> Path:
     """写一张合成 PNG（默认灰度 128，不会被判成背景块）。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", size, color).save(path)
     return path
 
 
-def wait_status(service: TaskService, task_id: str, expected: set[str], timeout: float = 10.0) -> dict:
+def wait_status(
+    service: TaskService, task_id: str, expected: set[str], timeout: float = 10.0
+) -> dict:
     """轮询 get_task 直到状态进入 expected；超时抛 AssertionError（附 error 字段便于定位）。"""
     deadline = time.monotonic() + timeout
     view = service.get_task(task_id)
@@ -85,5 +91,7 @@ def wait_status(service: TaskService, task_id: str, expected: set[str], timeout:
         time.sleep(0.01)
         view = service.get_task(task_id)
     if view["status"] not in expected:
-        raise AssertionError(f"等待状态 {sorted(expected)} 超时，当前: {view['status']}，error={view.get('error')}")
+        raise AssertionError(
+            f"等待状态 {sorted(expected)} 超时，当前: {view['status']}，error={view.get('error')}"
+        )
     return view

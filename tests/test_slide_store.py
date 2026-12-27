@@ -11,9 +11,18 @@ from unittest import mock
 
 from PIL import Image
 
-from backend.app.core.errors import ArtifactError, ErrorCode, MediaError, ValidationError, VirtualStainingError
-from backend.app.pipeline.slide_store import read_region, store_slide, validate_cleaned_path
-
+from backend.app.core.errors import (
+    ArtifactError,
+    ErrorCode,
+    MediaError,
+    ValidationError,
+    VirtualStainingError,
+)
+from backend.app.pipeline.slide_store import (
+    read_region,
+    store_slide,
+    validate_cleaned_path,
+)
 from tests.helpers import make_settings, write_png
 
 _NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -37,7 +46,9 @@ class SlideStoreTests(unittest.TestCase):
         # 落盘成功后默认顺手删掉上游 cleaned 文件（D-11）
         self.assertFalse(self.src.exists())
         self.assertEqual((stored.width, stored.height), (64, 32))
-        self.assertEqual(stored.retain_until, _NOW + timedelta(days=self.settings.retain_days))
+        self.assertEqual(
+            stored.retain_until, _NOW + timedelta(days=self.settings.retain_days)
+        )
         path = Path(stored.storage_path)
         self.assertTrue(path.is_file())
         self.assertEqual(path.name, "slide.png")
@@ -51,7 +62,9 @@ class SlideStoreTests(unittest.TestCase):
         # 不传 md5 也能落盘，md5 由本模块回填
         # 第二份要另造源文件：上一份已随落盘成功被删（D-11）
         src2 = write_png(self.settings.upload_clean_dir / "b.png", size=(64, 32))
-        stored2 = store_slide("11111111-2222-3333-4444-555555555555", str(src2), None, self.settings, _NOW)
+        stored2 = store_slide(
+            "11111111-2222-3333-4444-555555555555", str(src2), None, self.settings, _NOW
+        )
         self.assertEqual(stored2.md5, expected.lower())
 
     def test_md5_mismatch_fails_and_cleans_part(self):
@@ -78,7 +91,13 @@ class SlideStoreTests(unittest.TestCase):
 
     def test_missing_file_rejected(self):
         with self.assertRaises(ArtifactError) as ctx:
-            store_slide(_TASK_ID, str(self.settings.upload_clean_dir / "nope.png"), None, self.settings, _NOW)
+            store_slide(
+                _TASK_ID,
+                str(self.settings.upload_clean_dir / "nope.png"),
+                None,
+                self.settings,
+                _NOW,
+            )
         self.assertEqual(ctx.exception.code, ErrorCode.CLEANED_PATH_INVALID)
 
     def test_relative_path_resolved_against_upload_dir(self):
@@ -104,7 +123,9 @@ class SlideStoreTests(unittest.TestCase):
 
     def test_cleaned_file_kept_when_switch_off(self):
         """DELETE_CLEANED_AFTER_STORE=false：成功落盘也不动上游 cleaned 文件。"""
-        settings = make_settings(self.tmp / "keep_clean", delete_cleaned_after_store=False)
+        settings = make_settings(
+            self.tmp / "keep_clean", delete_cleaned_after_store=False
+        )
         src = write_png(settings.upload_clean_dir / "keep.png", size=(64, 32))
         stored = store_slide(_TASK_ID, str(src), None, settings, _NOW)
         self.assertTrue(Path(stored.storage_path).is_file())
@@ -112,9 +133,13 @@ class SlideStoreTests(unittest.TestCase):
 
     def test_delete_failure_logs_warning_without_failing_store(self):
         """删不掉 cleaned 文件（被占用等）只记 warning，已落盘的任务不受影响。"""
-        with mock.patch.object(Path, "unlink", side_effect=PermissionError("locked")):
-            with self.assertLogs("backend.app.pipeline.slide_store", level="WARNING") as logs:
-                stored = store_slide(_TASK_ID, str(self.src), None, self.settings, _NOW)
+        with (
+            mock.patch.object(Path, "unlink", side_effect=PermissionError("locked")),
+            self.assertLogs(
+                "backend.app.pipeline.slide_store", level="WARNING"
+            ) as logs,
+        ):
+            stored = store_slide(_TASK_ID, str(self.src), None, self.settings, _NOW)
         self.assertTrue(Path(stored.storage_path).is_file())
         self.assertTrue(self.src.exists())
         self.assertIn("cleaned", "\n".join(logs.output))

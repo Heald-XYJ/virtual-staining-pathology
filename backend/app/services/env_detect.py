@@ -172,7 +172,7 @@ def _detect_cpu() -> CpuInfo:
     mem_total_mb: int | None = None
     # psutil 是可选依赖：装了就读总内存，没装就记 None，不为它引入硬依赖
     if importlib.util.find_spec("psutil") is not None:
-        import psutil  # type: ignore[import-not-found]
+        import psutil  # type: ignore[import-untyped, import-not-found]
 
         mem_total_mb = int(psutil.virtual_memory().total // (1024 * 1024))
     return CpuInfo(model=model, count=count, mem_total_mb=mem_total_mb)
@@ -194,7 +194,11 @@ def _detect_gpu() -> GpuInfo:
             error_kind=GPU_ERROR_NO_GPU,
         )
     except subprocess.TimeoutExpired:
-        return GpuInfo(has_gpu=False, detect_error="nvidia-smi 查询超时", error_kind=GPU_ERROR_DRIVER)
+        return GpuInfo(
+            has_gpu=False,
+            detect_error="nvidia-smi 查询超时",
+            error_kind=GPU_ERROR_DRIVER,
+        )
     if proc.returncode != 0:
         lines = (proc.stderr or proc.stdout or "").strip().splitlines()
         msg = lines[0].strip() if lines else f"nvidia-smi 返回码 {proc.returncode}"
@@ -202,7 +206,11 @@ def _detect_gpu() -> GpuInfo:
         return GpuInfo(has_gpu=False, detect_error=msg, error_kind=GPU_ERROR_DRIVER)
     gpus = _parse_nvidia_smi_gpus(proc.stdout or "")
     if not gpus:
-        return GpuInfo(has_gpu=False, detect_error="nvidia-smi 未报告任何 GPU", error_kind=GPU_ERROR_NO_GPU)
+        return GpuInfo(
+            has_gpu=False,
+            detect_error="nvidia-smi 未报告任何 GPU",
+            error_kind=GPU_ERROR_NO_GPU,
+        )
     return GpuInfo(
         has_gpu=True,
         gpus=gpus,
@@ -252,7 +260,9 @@ def _detect_network(settings: Settings, now: datetime) -> NetworkInfo:
     probe: NetworkProbe | None = None
     detail: str | None = None
     if settings.network_probe_target:
-        probe = _probe_target(settings.network_probe_target, settings.network_probe_timeout_s)
+        probe = _probe_target(
+            settings.network_probe_target, settings.network_probe_timeout_s
+        )
     ok = bool(interfaces) and (probe.ok if probe is not None else True)
     if not interfaces:
         detail = "未发现非回环 IPv4 地址"
@@ -273,7 +283,9 @@ def _local_ipv4_addresses() -> tuple[str, ...]:
         _, _, addrs = socket.gethostbyname_ex(socket.gethostname())
     except OSError:
         return ()
-    return tuple(sorted({a for a in addrs if isinstance(a, str) and not a.startswith("127.")}))
+    return tuple(
+        sorted({a for a in addrs if isinstance(a, str) and not a.startswith("127.")})
+    )
 
 
 def _probe_target(target: str, timeout: float) -> NetworkProbe:
@@ -284,12 +296,16 @@ def _probe_target(target: str, timeout: float) -> NetworkProbe:
     try:
         port = int(port_raw)
     except ValueError:
-        return NetworkProbe(target=target, ok=False, error=f"探测目标端口非法: {target}")
+        return NetworkProbe(
+            target=target, ok=False, error=f"探测目标端口非法: {target}"
+        )
     started = time.monotonic()
     try:
         with socket.create_connection((host, port), timeout=timeout):
             pass
     except OSError as exc:
-        return NetworkProbe(target=target, ok=False, error=f"连接 {host}:{port} 失败: {exc}")
+        return NetworkProbe(
+            target=target, ok=False, error=f"连接 {host}:{port} 失败: {exc}"
+        )
     rtt_ms = round((time.monotonic() - started) * 1000, 2)
     return NetworkProbe(target=target, ok=True, rtt_ms=rtt_ms)

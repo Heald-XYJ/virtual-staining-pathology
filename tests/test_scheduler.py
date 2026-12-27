@@ -55,7 +55,9 @@ class QueueTests(unittest.TestCase):
         s = Scheduler(gpu_slots=1, cpu_slots=1)
         self.assertEqual(s.enqueue("t1", "gpu"), 1)
         self.assertEqual(s.enqueue("t2", "gpu"), 2)
-        self.assertEqual(s.enqueue("t1", "gpu"), 1)  # 已在队列里 → 返回原位置，不重复入队
+        self.assertEqual(
+            s.enqueue("t1", "gpu"), 1
+        )  # 已在队列里 → 返回原位置，不重复入队
         self.assertEqual(s.queue_position("t2"), 2)
         self.assertIsNone(s.queue_position("t9"))
         self.assertEqual(s.snapshot().gpu_queued, 2)

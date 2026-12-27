@@ -70,7 +70,9 @@ class LoadSettingsTests(unittest.TestCase):
         self.assertFalse(settings.delete_cleaned_after_store)
 
     def test_blank_numeric_values_fall_back_to_defaults(self):
-        settings = load_settings({"TILE_SIZE": "  ", "CHOICE_TIMEOUT_S": "", "MODEL_VERSION_DEFAULT": "  "})
+        settings = load_settings(
+            {"TILE_SIZE": "  ", "CHOICE_TIMEOUT_S": "", "MODEL_VERSION_DEFAULT": "  "}
+        )
         self.assertEqual(settings.tile_size, 512)
         self.assertEqual(settings.choice_timeout_s, 60)
         self.assertEqual(settings.model_version_default, "v1")

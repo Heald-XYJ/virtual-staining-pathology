@@ -24,7 +24,6 @@ from backend.app.core.errors import (
     VirtualStainingError,
 )
 from backend.app.services.task_service import TaskService
-
 from tests.helpers import make_env, make_settings, write_png
 
 
@@ -57,13 +56,22 @@ class ParseSubmitRequestTests(unittest.TestCase):
         self.assertEqual((req.tile_size, req.overlap, req.pyramid_level), (512, 64, 0))
 
     def test_model_version_may_be_omitted_or_null(self):
-        without = {key: value for key, value in self.base.items() if key != "modelVersion"}
+        without = {
+            key: value for key, value in self.base.items() if key != "modelVersion"
+        }
         self.assertIsNone(parse_submit_request(without).model_version)
-        self.assertIsNone(parse_submit_request({**self.base, "modelVersion": None}).model_version)
-        self.assertEqual(parse_submit_request({**self.base, "modelVersion": " v2 "}).model_version, "v2")
+        self.assertIsNone(
+            parse_submit_request({**self.base, "modelVersion": None}).model_version
+        )
+        self.assertEqual(
+            parse_submit_request({**self.base, "modelVersion": " v2 "}).model_version,
+            "v2",
+        )
 
     def test_parse_optional_fields_may_be_omitted_or_null(self):
-        req = parse_submit_request({**self.base, "renderParams": None, "md5": None, "tileSize": None})
+        req = parse_submit_request(
+            {**self.base, "renderParams": None, "md5": None, "tileSize": None}
+        )
         self.assertEqual(req.render_params, {})
         self.assertIsNone(req.md5)
         self.assertIsNone(req.tile_size)
@@ -86,7 +94,10 @@ class ParseSubmitRequestTests(unittest.TestCase):
 
     def test_parse_rejects_invalid_render_params_and_md5(self):
         for render_params in ([], "x", 1):
-            with self.subTest(render_params=render_params), self.assertRaises(ValidationError):
+            with (
+                self.subTest(render_params=render_params),
+                self.assertRaises(ValidationError),
+            ):
                 parse_submit_request({**self.base, "renderParams": render_params})
         for md5 in ("", "   ", 123):
             with self.subTest(md5=md5), self.assertRaises(ValidationError):
@@ -107,7 +118,13 @@ class ParseChoiceTests(unittest.TestCase):
         self.assertEqual(parse_choice({"choice": "recheck"}), "recheck")
 
     def test_invalid_choice_maps_to_10006(self):
-        for payload in ({"choice": "gpu"}, {"choice": None}, {}, {"choice": 1}, {"choice": ""}):
+        for payload in (
+            {"choice": "gpu"},
+            {"choice": None},
+            {},
+            {"choice": 1},
+            {"choice": ""},
+        ):
             with self.subTest(payload=payload):
                 with self.assertRaises(VirtualStainingError) as ctx:
                     parse_choice(payload)
@@ -153,7 +170,11 @@ class ErrorResponseTests(unittest.TestCase):
         self.assertEqual(status, 500)
         self.assertEqual(
             body,
-            {"code": int(ErrorCode.INTERNAL_ERROR), "message": "服务内部错误", "retryable": False},
+            {
+                "code": int(ErrorCode.INTERNAL_ERROR),
+                "message": "服务内部错误",
+                "retryable": False,
+            },
         )
 
 
@@ -177,7 +198,9 @@ class HttpApiTests(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
         self.settings = make_settings(self.tmp)
-        self.src = write_png(self.settings.upload_clean_dir / "http.png", size=(600, 520))
+        self.src = write_png(
+            self.settings.upload_clean_dir / "http.png", size=(600, 520)
+        )
         self._src_seq = 0
         self.service = TaskService(self.settings, env=make_env(has_gpu=True))
         self.addCleanup(self.service.close)
@@ -214,7 +237,12 @@ class HttpApiTests(unittest.TestCase):
         else:
             data = None
         headers = {"Content-Type": "application/json"} if data is not None else {}
-        req = Request(f"http://127.0.0.1:{port or self.port}{path}", data=data, headers=headers, method=method)
+        req = Request(
+            f"http://127.0.0.1:{port or self.port}{path}",
+            data=data,
+            headers=headers,
+            method=method,
+        )
         try:
             with self.opener.open(req, timeout=5) as resp:
                 return resp.status, json.loads(resp.read().decode("utf-8"))
@@ -224,7 +252,9 @@ class HttpApiTests(unittest.TestCase):
             finally:
                 exc.close()
 
-    def _wait_task(self, task_id: str, expected: set[str], port: int | None = None) -> dict:
+    def _wait_task(
+        self, task_id: str, expected: set[str], port: int | None = None
+    ) -> dict:
         deadline = time.monotonic() + 10
         while True:
             status, body = self._request("GET", f"/api/tasks/{task_id}", port=port)
@@ -238,7 +268,10 @@ class HttpApiTests(unittest.TestCase):
     def _submit(self, model_version: str | None = "v1") -> tuple[int, dict]:
         # 落盘成功后 cleaned 源文件会被删（D-11），所以每次提交现造一份源文件
         self._src_seq += 1
-        src = write_png(self.settings.upload_clean_dir / f"http_{self._src_seq}.png", size=(600, 520))
+        src = write_png(
+            self.settings.upload_clean_dir / f"http_{self._src_seq}.png",
+            size=(600, 520),
+        )
         payload: dict = {"uploadId": "u1", "cleanedPath": str(src)}
         if model_version is not None:
             payload["modelVersion"] = model_version
@@ -250,7 +283,14 @@ class HttpApiTests(unittest.TestCase):
         self.assertTrue(env["gpu"]["hasGpu"])
         self.assertEqual(
             env["slots"],
-            {"gpuSlots": 1, "gpuRunning": 0, "gpuQueued": 0, "cpuSlots": 1, "cpuRunning": 0, "cpuQueued": 0},
+            {
+                "gpuSlots": 1,
+                "gpuRunning": 0,
+                "gpuQueued": 0,
+                "cpuSlots": 1,
+                "cpuRunning": 0,
+                "cpuQueued": 0,
+            },
         )
 
         status, accepted = self._submit()
@@ -288,7 +328,9 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(second["status"], "awaiting_choice")
         self.assertEqual(second["decision"], "queue")
         self.assertEqual(second["message"], "当前无空闲 GPU")
-        self.assertEqual([option["choice"] for option in second["options"]], ["queue", "switch_cpu"])
+        self.assertEqual(
+            [option["choice"] for option in second["options"]], ["queue", "switch_cpu"]
+        )
 
         choice_status, chosen = self._request(
             "POST",
@@ -354,11 +396,15 @@ class HttpApiTests(unittest.TestCase):
         """§14-6 端到端：网络失败 201 阻断 → choice=recheck（先失败后成功）→ 跑到 ready。"""
         settings = make_settings(self.tmp / "http_net")
         src = write_png(settings.upload_clean_dir / "net.png")
-        env = make_env(has_gpu=True, network_ok=False, network_detail="连接 example.com:443 失败")
+        env = make_env(
+            has_gpu=True, network_ok=False, network_detail="连接 example.com:443 失败"
+        )
         service = TaskService(settings, env=env)
         self.addCleanup(service.close)
         server = create_server("127.0.0.1", 0, service)
-        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+        )
         thread.start()
         # addCleanup 是 LIFO：先 shutdown（等 serve_forever 退出）→ 再 close → 最后 join
         self.addCleanup(thread.join, 5)
@@ -378,8 +424,13 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual([o["choice"] for o in accepted["options"]], ["recheck"])
         task_id = accepted["taskId"]
 
-        still_bad = make_env(has_gpu=True, network_ok=False, network_detail="仍未发现非回环 IPv4 地址")
-        with mock.patch("backend.app.services.task_service.detect_runtime_environment", return_value=still_bad):
+        still_bad = make_env(
+            has_gpu=True, network_ok=False, network_detail="仍未发现非回环 IPv4 地址"
+        )
+        with mock.patch(
+            "backend.app.services.task_service.detect_runtime_environment",
+            return_value=still_bad,
+        ):
             status, body = self._request(
                 "POST", f"/api/tasks/{task_id}/choice", {"choice": "recheck"}, port=port
             )
@@ -388,7 +439,8 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(body["error"]["message"], "仍未发现非回环 IPv4 地址")
 
         with mock.patch(
-            "backend.app.services.task_service.detect_runtime_environment", return_value=make_env(has_gpu=True)
+            "backend.app.services.task_service.detect_runtime_environment",
+            return_value=make_env(has_gpu=True),
         ):
             status, body = self._request(
                 "POST", f"/api/tasks/{task_id}/choice", {"choice": "recheck"}, port=port

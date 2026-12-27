@@ -47,7 +47,9 @@ ALL_STATUSES: frozenset[str] = frozenset(
         "failed",
     }
 )
-_TASK_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_TASK_ID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+)
 
 
 @dataclass
@@ -87,7 +89,7 @@ class TaskRecord:
     status_history: list[dict] = field(default_factory=list)
 
     @classmethod
-    def new(cls, task_id: str, upload_id: str, now: datetime) -> "TaskRecord":
+    def new(cls, task_id: str, upload_id: str, now: datetime) -> TaskRecord:
         """新建一条状态为 accepted 的任务记录。"""
         return cls(task_id=task_id, upload_id=upload_id, created_at=now, updated_at=now)
 
@@ -116,7 +118,9 @@ class TaskRecord:
             "degradeReason": self.degrade_reason,
             "choice": self.choice,
             "choiceSource": self.choice_source,
-            "choiceDeadlineAt": self.choice_deadline_at.isoformat() if self.choice_deadline_at else None,
+            "choiceDeadlineAt": self.choice_deadline_at.isoformat()
+            if self.choice_deadline_at
+            else None,
             "storagePath": self.storage_path,
             "md5": self.md5,
             "sizeBytes": self.size_bytes,
@@ -136,13 +140,15 @@ class TaskRecord:
                 "failed": self.tiles_failed,
             },
             "queuePosition": self.queue_position,
-            "renderStartedAt": self.render_started_at.isoformat() if self.render_started_at else None,
+            "renderStartedAt": self.render_started_at.isoformat()
+            if self.render_started_at
+            else None,
             "error": dict(self.error) if self.error else None,
             "statusHistory": [dict(item) for item in self.status_history],
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> "TaskRecord":
+    def from_dict(cls, data: dict) -> TaskRecord:
         """从 task.json 反序列化。"""
         tiles = data.get("tiles") or {}
         tile_spec = data.get("tileSpec") or {}
@@ -242,7 +248,9 @@ class TaskStore:
             task_json = child / "task.json"
             if not task_json.exists():
                 continue
-            records.append(TaskRecord.from_dict(json.loads(task_json.read_text(encoding="utf-8"))))
+            records.append(
+                TaskRecord.from_dict(json.loads(task_json.read_text(encoding="utf-8")))
+            )
         return records
 
     def cleanup_expired(self, now: datetime) -> CleanupReport:
@@ -262,7 +270,9 @@ class TaskStore:
                 continue
             task_id = child.name
             try:
-                record = TaskRecord.from_dict(json.loads(task_json.read_text(encoding="utf-8")))
+                record = TaskRecord.from_dict(
+                    json.loads(task_json.read_text(encoding="utf-8"))
+                )
             except (OSError, ValueError, KeyError) as exc:
                 # 记录损坏不能静默：写进 failures，由调用方上报/重试
                 report.failures.append({"taskId": task_id, "error": str(exc)})

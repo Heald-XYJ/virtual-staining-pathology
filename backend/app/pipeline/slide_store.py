@@ -122,7 +122,9 @@ def store_slide(
         raise ValidationError(f"taskId 必须是标准 UUID: {task_id!r}") from exc
     if canonical_id != task_id:
         raise ValidationError(f"taskId 必须是小写标准 UUID: {task_id!r}")
-    if expected_md5 is not None and (not isinstance(expected_md5, str) or not expected_md5.strip()):
+    if expected_md5 is not None and (
+        not isinstance(expected_md5, str) or not expected_md5.strip()
+    ):
         raise ValidationError("expectedMd5 必须是非空字符串或 None")
 
     source = validate_cleaned_path(cleaned_path, settings)
@@ -278,4 +280,3 @@ def _discard(path: Path) -> None:
         path.unlink(missing_ok=True)
     except OSError:
         pass
-

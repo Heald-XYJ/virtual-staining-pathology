@@ -173,7 +173,11 @@ class Scheduler:
             - 只改上限，不打断已在跑的任务；缩到低于当前在跑数时只是不再放新任务进来，
               等旧任务自然结束（正常路径是驱动修好后 0 → 卡数×并发）。
         """
-        if isinstance(gpu_slots, bool) or not isinstance(gpu_slots, int) or gpu_slots < 0:
+        if (
+            isinstance(gpu_slots, bool)
+            or not isinstance(gpu_slots, int)
+            or gpu_slots < 0
+        ):
             raise ValidationError(f"gpu_slots 必须是非负整数，当前值: {gpu_slots!r}")
         with self._lock:
             self._slots["gpu"] = gpu_slots

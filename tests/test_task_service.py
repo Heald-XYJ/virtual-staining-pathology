@@ -22,7 +22,6 @@ from backend.app.schemas.tasks import SubmitTaskRequest
 from backend.app.services.env_detect import GPU_ERROR_DRIVER, GPU_ERROR_NO_GPU
 from backend.app.services.task_service import TaskService
 from backend.app.services.task_store import TaskRecord, TaskStore
-
 from tests.helpers import make_env, make_settings, wait_status, write_png
 
 
@@ -37,14 +36,21 @@ class ServiceTestBase(unittest.TestCase):
         self.service = TaskService(self.settings, env=make_env(has_gpu=True))
         self.addCleanup(self.service.close)
 
-    def _new_src(self, name: str | None = None, size: tuple[int, int] = (600, 520)) -> Path:
+    def _new_src(
+        self, name: str | None = None, size: tuple[int, int] = (600, 520)
+    ) -> Path:
         """造一份全新的 cleaned 源文件：落盘成功后它会被删（D-11），不能跨任务复用。"""
         self._src_seq += 1
-        return write_png(self.settings.upload_clean_dir / (name or f"src_{self._src_seq}.png"), size=size)
+        return write_png(
+            self.settings.upload_clean_dir / (name or f"src_{self._src_seq}.png"),
+            size=size,
+        )
 
-    def _submit(self, service: TaskService | None = None, src: Path | None = None, **kwargs) -> dict:
+    def _submit(
+        self, service: TaskService | None = None, src: Path | None = None, **kwargs
+    ) -> dict:
         source = src if src is not None else self._new_src()
-        fields = dict(upload_id="u1", cleaned_path=str(source), model_version="v1")
+        fields = {"upload_id": "u1", "cleaned_path": str(source), "model_version": "v1"}
         fields.update(kwargs)
         return (service or self.service).submit_task(SubmitTaskRequest(**fields))
 
@@ -66,7 +72,9 @@ class SubmitTests(ServiceTestBase):
         self.assertEqual(view["md5"], expected_md5)
         self.assertFalse(src.exists())  # 落盘成功后 cleaned 文件已删（D-11）
         self.assertEqual(view["tiles"], {"total": 4, "skipped": 0, "failed": 0})
-        self.assertEqual(view["tileSpec"], {"tileSize": 512, "overlap": 64, "pyramidLevel": 0})
+        self.assertEqual(
+            view["tileSpec"], {"tileSize": 512, "overlap": 64, "pyramidLevel": 0}
+        )
         self.assertEqual(
             [item["status"] for item in view["statusHistory"]],
             ["accepted", "storing", "tiling", "ready"],
@@ -89,10 +97,14 @@ class SubmitTests(ServiceTestBase):
         self.assertEqual(second["status"], "awaiting_choice")
         self.assertIsNone(second["device"])
         self.assertEqual(second["message"], "当前无空闲 GPU")
-        self.assertEqual([o["choice"] for o in second["options"]], ["queue", "switch_cpu"])
+        self.assertEqual(
+            [o["choice"] for o in second["options"]], ["queue", "switch_cpu"]
+        )
         self.assertEqual(second["options"][0]["queuePosition"], 1)
         self.assertEqual(second["options"][1]["hint"], "CPU 模式速度较慢")
-        self.assertIsNone(second["choiceDeadlineAt"])  # choice_timeout_s=0：不自动转排队
+        self.assertIsNone(
+            second["choiceDeadlineAt"]
+        )  # choice_timeout_s=0：不自动转排队
 
         chosen = self.service.choose(second["taskId"], "switch_cpu")
         self.assertEqual(chosen["status"], "storing")
@@ -113,7 +125,9 @@ class SubmitTests(ServiceTestBase):
         self.assertEqual(view["status"], "ready")
         self.assertEqual(view["modelVersion"], "v1")
 
-        settings = make_settings(self.tmp / "svc_mv_default", model_version_default="v9.9")
+        settings = make_settings(
+            self.tmp / "svc_mv_default", model_version_default="v9.9"
+        )
         src = write_png(settings.upload_clean_dir / "a.png")
         service = TaskService(settings, env=make_env(has_gpu=True))
         self.addCleanup(service.close)
@@ -159,7 +173,9 @@ class ChoiceTests(ServiceTestBase):
         second = self._submit()
 
         self.service.choose(second["taskId"], "queue")
-        queued = wait_status(self.service, second["taskId"], {"queued", "ready", "failed"})
+        queued = wait_status(
+            self.service, second["taskId"], {"queued", "ready", "failed"}
+        )
         self.assertEqual(queued["status"], "queued")
         self.assertEqual(queued["queuePosition"], 1)
         self.assertEqual(queued["device"], "gpu")
@@ -178,7 +194,10 @@ class ChoiceTests(ServiceTestBase):
         self.assertEqual(self.service.get_environment()["slots"]["gpuQueued"], 0)
 
         # 重复回写终态是幂等的（不再报错、不再重复释放）
-        self.assertEqual(self.service.release_device(first["taskId"], succeeded=True)["status"], "succeeded")
+        self.assertEqual(
+            self.service.release_device(first["taskId"], succeeded=True)["status"],
+            "succeeded",
+        )
 
     def test_choose_is_idempotent_and_conflicts(self):
         first = self._submit()
@@ -187,7 +206,9 @@ class ChoiceTests(ServiceTestBase):
 
         v1 = self.service.choose(second["taskId"], "queue")
         # 等后台落盘完成再断言，避免测试结束时临时目录仍有线程在写
-        queued = wait_status(self.service, second["taskId"], {"queued", "ready", "failed"})
+        queued = wait_status(
+            self.service, second["taskId"], {"queued", "ready", "failed"}
+        )
         self.assertEqual(queued["status"], "queued")
         v2 = self.service.choose(second["taskId"], "queue")
         self.assertEqual(v1["choice"], "queue")
@@ -213,9 +234,13 @@ class ChoiceTests(ServiceTestBase):
             self.service.release_device(first["taskId"], succeeded=True)
         self.service.start_rendering(first["taskId"])
         # start_rendering 幂等
-        self.assertEqual(self.service.start_rendering(first["taskId"])["status"], "rendering")
+        self.assertEqual(
+            self.service.start_rendering(first["taskId"])["status"], "rendering"
+        )
         failed = self.service.release_device(
-            first["taskId"], succeeded=False, error={"code": 90001, "message": "显存不足", "retryable": True}
+            first["taskId"],
+            succeeded=False,
+            error={"code": 90001, "message": "显存不足", "retryable": True},
         )
         self.assertEqual(failed["status"], "failed")
         self.assertEqual(failed["error"]["code"], 90001)
@@ -235,17 +260,23 @@ class TimeoutTests(ServiceTestBase):
 
     def test_sweep_timeouts_auto_queues(self):
         service, clean_dir = self._make_service("svc_timeout", choice_timeout_s=60)
-        first = self._submit(service=service, src=write_png(clean_dir / "b1.png", size=(600, 520)))
+        first = self._submit(
+            service=service, src=write_png(clean_dir / "b1.png", size=(600, 520))
+        )
         wait_status(service, first["taskId"], {"ready"})
 
-        second = self._submit(service=service, src=write_png(clean_dir / "b2.png", size=(600, 520)))
+        second = self._submit(
+            service=service, src=write_png(clean_dir / "b2.png", size=(600, 520))
+        )
         self.assertEqual(second["status"], "awaiting_choice")
         self.assertIsNotNone(second["choiceDeadlineAt"])
         deadline = datetime.fromisoformat(second["choiceDeadlineAt"])
 
         # 未到期：不推进
         self.assertEqual(service.sweep_timeouts(deadline - timedelta(seconds=1)), [])
-        self.assertEqual(service.get_task(second["taskId"])["status"], "awaiting_choice")
+        self.assertEqual(
+            service.get_task(second["taskId"])["status"], "awaiting_choice"
+        )
 
         # 到期：自动按 queue 推进
         self.assertEqual(service.sweep_timeouts(deadline), [second["taskId"]])
@@ -302,7 +333,9 @@ class RenderTimeoutTests(ServiceTestBase):
         wait_status(self.service, first["taskId"], {"ready"})
         second = self._submit()
         self.service.choose(second["taskId"], "queue")
-        queued = wait_status(self.service, second["taskId"], {"queued", "ready", "failed"})
+        queued = wait_status(
+            self.service, second["taskId"], {"queued", "ready", "failed"}
+        )
         self.assertEqual(queued["status"], "queued")
 
         self.service.start_rendering(first["taskId"])
@@ -325,8 +358,13 @@ class RenderTimeoutTests(ServiceTestBase):
         self.assertEqual(woken["status"], "ready")
 
         # 幂等：再扫不重复回收；迟到的 release_device 直接返回当前视图（仍是 failed）
-        self.assertEqual(self.service.sweep_render_timeouts(after + timedelta(minutes=80)), [])
-        self.assertEqual(self.service.release_device(first["taskId"], succeeded=True)["status"], "failed")
+        self.assertEqual(
+            self.service.sweep_render_timeouts(after + timedelta(minutes=80)), []
+        )
+        self.assertEqual(
+            self.service.release_device(first["taskId"], succeeded=True)["status"],
+            "failed",
+        )
 
     def test_render_timeout_releases_device_when_queue_empty(self):
         first = self._submit()
@@ -334,17 +372,26 @@ class RenderTimeoutTests(ServiceTestBase):
         self.assertEqual(self.service.get_environment()["slots"]["gpuRunning"], 1)
         self.service.start_rendering(first["taskId"])
         self.assertEqual(
-            self.service.sweep_render_timeouts(datetime.now(timezone.utc) + timedelta(minutes=121)),
+            self.service.sweep_render_timeouts(
+                datetime.now(timezone.utc) + timedelta(minutes=121)
+            ),
             [first["taskId"]],
         )
         self.assertEqual(self.service.get_environment()["slots"]["gpuRunning"], 0)
 
     def test_render_timeout_disabled_when_zero(self):
-        service, clean_dir = self._make_service("svc_no_render_timeout", render_timeout_min=0)
+        service, clean_dir = self._make_service(
+            "svc_no_render_timeout", render_timeout_min=0
+        )
         first = self._submit(service=service, src=write_png(clean_dir / "a.png"))
         wait_status(service, first["taskId"], {"ready"})
         service.start_rendering(first["taskId"])
-        self.assertEqual(service.sweep_render_timeouts(datetime.now(timezone.utc) + timedelta(days=30)), [])
+        self.assertEqual(
+            service.sweep_render_timeouts(
+                datetime.now(timezone.utc) + timedelta(days=30)
+            ),
+            [],
+        )
         self.assertEqual(service.get_task(first["taskId"])["status"], "rendering")
 
     def test_sweep_render_timeouts_rejects_naive_datetime(self):
@@ -355,7 +402,9 @@ class RenderTimeoutTests(ServiceTestBase):
 class RenderDispatchTests(ServiceTestBase):
     """切块完成 → TaskService 同进程直调渲染入口 render_tiles（§17.2 已确认）。"""
 
-    def _service_with_render(self, name: str, render_fn, **overrides) -> tuple[TaskService, Path]:
+    def _service_with_render(
+        self, name: str, render_fn, **overrides
+    ) -> tuple[TaskService, Path]:
         settings = make_settings(self.tmp / name, **overrides)
         service = TaskService(settings, env=make_env(has_gpu=True), render_fn=render_fn)
         self.addCleanup(service.close)
@@ -416,17 +465,25 @@ class RenderDispatchTests(ServiceTestBase):
 
         cases = [
             ({"succeeded": True}, "succeeded", None),
-            ({"succeeded": False, "error": {"message": "显存不足"}}, "failed", "显存不足"),
+            (
+                {"succeeded": False, "error": {"message": "显存不足"}},
+                "failed",
+                "显存不足",
+            ),
             (_Result(), "succeeded", None),
         ]
         for idx, (result, expected, message) in enumerate(cases):
             with self.subTest(expected=expected, message=message):
 
-                def render_fn(**kwargs):
-                    return result
+                def render_fn(_result=result, **kwargs):
+                    return _result
 
-                service, clean_dir = self._service_with_render(f"svc_render_fallback_{idx}", render_fn)
-                resp = self._submit(service=service, src=write_png(clean_dir / f"a{idx}.png"))
+                service, clean_dir = self._service_with_render(
+                    f"svc_render_fallback_{idx}", render_fn
+                )
+                resp = self._submit(
+                    service=service, src=write_png(clean_dir / f"a{idx}.png")
+                )
                 view = wait_status(service, resp["taskId"], {"succeeded", "failed"})
                 self.assertEqual(view["status"], expected)
                 if message is not None:
@@ -443,7 +500,10 @@ class RenderDispatchTests(ServiceTestBase):
     def test_ready_task_is_redispatched_to_render_after_restart(self):
         """重启时停在 ready（切块完了、还没进渲染）：注入 render_fn 后自动重新派发。"""
         first = self._submit()
-        self.assertEqual(wait_status(self.service, first["taskId"], {"ready", "failed"})["status"], "ready")
+        self.assertEqual(
+            wait_status(self.service, first["taskId"], {"ready", "failed"})["status"],
+            "ready",
+        )
         self.service.close()
 
         holder: dict = {}
@@ -452,7 +512,9 @@ class RenderDispatchTests(ServiceTestBase):
             holder["service"].release_device(kwargs["task_id"], succeeded=True)
             return {"succeeded": True}
 
-        restarted = TaskService(self.settings, env=make_env(has_gpu=True), render_fn=render_fn)
+        restarted = TaskService(
+            self.settings, env=make_env(has_gpu=True), render_fn=render_fn
+        )
         self.addCleanup(restarted.close)
         holder["service"] = restarted
         done = wait_status(restarted, first["taskId"], {"succeeded", "failed"})
@@ -491,7 +553,9 @@ class FailureAndEnvTests(ServiceTestBase):
                 sub = self.tmp / f"svc_nogpu_{index}"
                 settings = make_settings(sub)
                 src = write_png(settings.upload_clean_dir / "a.png")
-                service = TaskService(settings, env=make_env(has_gpu=False, error_kind=error_kind))
+                service = TaskService(
+                    settings, env=make_env(has_gpu=False, error_kind=error_kind)
+                )
                 self.addCleanup(service.close)
                 resp = self._submit(service=service, src=src)
                 self.assertEqual(resp["decision"], "switch_cpu")
@@ -508,7 +572,11 @@ class FailureAndEnvTests(ServiceTestBase):
         """有卡但驱动异常：awaiting_driver，不占名额不落盘；选「降级使用 CPU」后走 CPU 链路。"""
         settings = make_settings(self.tmp / "svc_driver")
         src = write_png(settings.upload_clean_dir / "a.png")
-        env = make_env(has_gpu=False, detect_error="nvidia-smi 查询超时", error_kind=GPU_ERROR_DRIVER)
+        env = make_env(
+            has_gpu=False,
+            detect_error="nvidia-smi 查询超时",
+            error_kind=GPU_ERROR_DRIVER,
+        )
         service = TaskService(settings, env=env)
         self.addCleanup(service.close)
 
@@ -518,7 +586,9 @@ class FailureAndEnvTests(ServiceTestBase):
         self.assertFalse(resp["available"])
         self.assertIsNone(resp["device"])
         self.assertIsNone(resp["choiceDeadlineAt"])
-        self.assertEqual([o["choice"] for o in resp["options"]], ["repair_driver", "switch_cpu"])
+        self.assertEqual(
+            [o["choice"] for o in resp["options"]], ["repair_driver", "switch_cpu"]
+        )
         self.assertEqual(resp["options"][0]["label"], "修复驱动后使用 GPU")
         self.assertEqual(resp["options"][1]["label"], "降级使用 CPU")
         self.assertEqual(resp["options"][1]["hint"], "CPU 模式速度较慢")
@@ -530,7 +600,9 @@ class FailureAndEnvTests(ServiceTestBase):
         self.assertEqual(view["error"]["stage"], "gpu")
         # 阻断期：不占名额、不落盘
         slots = service.get_environment()["slots"]
-        self.assertEqual((slots["gpuSlots"], slots["gpuRunning"], slots["gpuQueued"]), (0, 0, 0))
+        self.assertEqual(
+            (slots["gpuSlots"], slots["gpuRunning"], slots["gpuQueued"]), (0, 0, 0)
+        )
         self.assertFalse((settings.storage_root / resp["taskId"] / "slide").exists())
 
         # 状态不匹配的 choice → 409（文案列出该状态允许的取值）
@@ -568,7 +640,8 @@ class FailureAndEnvTests(ServiceTestBase):
         sub = self.tmp / "svc_env"
         settings = make_settings(sub)
         with mock.patch(
-            "backend.app.services.task_service.detect_runtime_environment", return_value=fake_env
+            "backend.app.services.task_service.detect_runtime_environment",
+            return_value=fake_env,
         ) as detector:
             service = TaskService(settings)
             self.addCleanup(service.close)
@@ -600,7 +673,11 @@ class DriverRecheckTests(ServiceTestBase):
     def _blocked_task(self, name: str) -> tuple[TaskService, Path, str]:
         settings = make_settings(self.tmp / name)
         src = write_png(settings.upload_clean_dir / "a.png")
-        env = make_env(has_gpu=False, detect_error="NVIDIA-SMI has failed", error_kind=GPU_ERROR_DRIVER)
+        env = make_env(
+            has_gpu=False,
+            detect_error="NVIDIA-SMI has failed",
+            error_kind=GPU_ERROR_DRIVER,
+        )
         service = TaskService(settings, env=env)
         self.addCleanup(service.close)
         resp = self._submit(service=service, src=src)
@@ -611,10 +688,11 @@ class DriverRecheckTests(ServiceTestBase):
 
     def test_repair_driver_recheck_success_runs_on_gpu(self):
         """重检通过：原任务原地继续（不新建任务），GPU 名额 0 → 卡数×并发。"""
-        service, settings, task_id = self._blocked_task("svc_repair_ok")
+        service, _settings, task_id = self._blocked_task("svc_repair_ok")
         fresh = make_env(has_gpu=True, checked_at="2026-01-02T00:00:00+00:00")
         with mock.patch(
-            "backend.app.services.task_service.detect_runtime_environment", return_value=fresh
+            "backend.app.services.task_service.detect_runtime_environment",
+            return_value=fresh,
         ) as detector:
             view = service.choose(task_id, "repair_driver")
         self.assertEqual(detector.call_count, 1)
@@ -640,7 +718,10 @@ class DriverRecheckTests(ServiceTestBase):
             detect_error="NVIDIA-SMI has failed because it could not communicate with the driver.",
             error_kind=GPU_ERROR_DRIVER,
         )
-        with mock.patch("backend.app.services.task_service.detect_runtime_environment", return_value=still) as det:
+        with mock.patch(
+            "backend.app.services.task_service.detect_runtime_environment",
+            return_value=still,
+        ) as det:
             view = service.choose(task_id, "repair_driver")
             again = service.choose(task_id, "repair_driver")
         self.assertEqual(det.call_count, 2)  # 每点一次「修复驱动」都重跑一次检测
@@ -698,7 +779,9 @@ class NetworkBlockTests(ServiceTestBase):
         self.assertEqual(view["error"]["stage"], "network")
         # 阻断期：不占名额、不落盘
         slots = service.get_environment()["slots"]
-        self.assertEqual((slots["gpuSlots"], slots["gpuRunning"], slots["gpuQueued"]), (1, 0, 0))
+        self.assertEqual(
+            (slots["gpuSlots"], slots["gpuRunning"], slots["gpuQueued"]), (1, 0, 0)
+        )
         self.assertFalse((settings.storage_root / resp["taskId"] / "slide").exists())
 
         # 不设超时：时间过去很久也不会自己往下走
@@ -722,7 +805,8 @@ class NetworkBlockTests(ServiceTestBase):
         service, _settings, task_id = self._blocked_task("svc_net_recheck_ok")
         fresh = make_env(has_gpu=True, checked_at="2026-01-02T00:00:00+00:00")
         with mock.patch(
-            "backend.app.services.task_service.detect_runtime_environment", return_value=fresh
+            "backend.app.services.task_service.detect_runtime_environment",
+            return_value=fresh,
         ) as detector:
             view = service.choose(task_id, "recheck")
         self.assertEqual(detector.call_count, 1)
@@ -742,22 +826,28 @@ class NetworkBlockTests(ServiceTestBase):
 
     def test_recheck_still_failing_refreshes_error_and_can_repeat(self):
         service, settings, task_id = self._blocked_task("svc_net_recheck_bad")
-        still_bad = make_env(has_gpu=True, network_ok=False, network_detail="仍未发现非回环 IPv4 地址")
+        still_bad = make_env(
+            has_gpu=True, network_ok=False, network_detail="仍未发现非回环 IPv4 地址"
+        )
         with mock.patch(
-            "backend.app.services.task_service.detect_runtime_environment", return_value=still_bad
+            "backend.app.services.task_service.detect_runtime_environment",
+            return_value=still_bad,
         ) as detector:
             view = service.choose(task_id, "recheck")
         self.assertEqual(detector.call_count, 1)
         self.assertEqual(view["status"], "awaiting_network")
         self.assertEqual(view["error"]["code"], int(ErrorCode.NETWORK_UNAVAILABLE))
         self.assertEqual(view["error"]["message"], "仍未发现非回环 IPv4 地址")
-        self.assertEqual(service.get_environment()["network"]["detail"], "仍未发现非回环 IPv4 地址")
+        self.assertEqual(
+            service.get_environment()["network"]["detail"], "仍未发现非回环 IPv4 地址"
+        )
         self.assertFalse((settings.storage_root / task_id / "slide").exists())
         self.assertEqual(service.get_environment()["slots"]["gpuRunning"], 0)
 
         # 可以反复点「重新检测」；环境恢复后原任务继续
         with mock.patch(
-            "backend.app.services.task_service.detect_runtime_environment", return_value=make_env(has_gpu=True)
+            "backend.app.services.task_service.detect_runtime_environment",
+            return_value=make_env(has_gpu=True),
         ):
             view2 = service.choose(task_id, "recheck")
         self.assertEqual(view2["status"], "storing")
@@ -783,9 +873,13 @@ class NetworkBlockTests(ServiceTestBase):
 
     def test_network_block_takes_precedence_over_policy_and_driver(self):
         """受理顺序：先网络，再设备策略 / 驱动，最后名额。"""
-        for index, (policy, driver_broken) in enumerate((("cpu", False), ("auto", True))):
+        for index, (policy, driver_broken) in enumerate(
+            (("cpu", False), ("auto", True))
+        ):
             with self.subTest(policy=policy, driver_broken=driver_broken):
-                settings = make_settings(self.tmp / f"svc_net_order_{index}", device_policy=policy)
+                settings = make_settings(
+                    self.tmp / f"svc_net_order_{index}", device_policy=policy
+                )
                 src = write_png(settings.upload_clean_dir / "n.png")
                 env = make_env(
                     has_gpu=False,
@@ -862,14 +956,21 @@ class RecoveryTests(ServiceTestBase):
         rec.cleaned_path = str(self.src)
         rec.model_version = "v1"
         rec.tile_size, rec.overlap, rec.pyramid_level = 512, 64, 0
-        rec.error = {"code": int(code), "message": "阻断中", "retryable": True, "stage": stage}
+        rec.error = {
+            "code": int(code),
+            "message": "阻断中",
+            "retryable": True,
+            "stage": stage,
+        }
         rec.set_status(status, now, note="阻断中（模拟进程被杀）")
         store.save(rec)
         return task_id
 
     def test_network_blocked_task_resumes_when_environment_ok_on_restart(self):
         """重启时环境已恢复：被网络阻断的任务自动继续跑完（不新建任务）。"""
-        task_id = self._save_blocked_record("awaiting_network", ErrorCode.NETWORK_UNAVAILABLE, "network")
+        task_id = self._save_blocked_record(
+            "awaiting_network", ErrorCode.NETWORK_UNAVAILABLE, "network"
+        )
         store = TaskStore(self.settings.storage_root)
         service = TaskService(self.settings, env=make_env(has_gpu=True), store=store)
         self.addCleanup(service.close)
@@ -878,11 +979,19 @@ class RecoveryTests(ServiceTestBase):
         self.assertIsNone(view["error"])
         self.assertEqual(view["device"], "gpu")
 
-    def test_driver_blocked_task_stays_blocked_when_environment_still_bad_on_restart(self):
+    def test_driver_blocked_task_stays_blocked_when_environment_still_bad_on_restart(
+        self,
+    ):
         """重启时驱动仍异常：保持 awaiting_driver，不落盘、不占名额、不会因超时自己走掉。"""
-        task_id = self._save_blocked_record("awaiting_driver", ErrorCode.GPU_DRIVER_ERROR, "gpu")
+        task_id = self._save_blocked_record(
+            "awaiting_driver", ErrorCode.GPU_DRIVER_ERROR, "gpu"
+        )
         store = TaskStore(self.settings.storage_root)
-        env = make_env(has_gpu=False, detect_error="NVIDIA-SMI has failed", error_kind=GPU_ERROR_DRIVER)
+        env = make_env(
+            has_gpu=False,
+            detect_error="NVIDIA-SMI has failed",
+            error_kind=GPU_ERROR_DRIVER,
+        )
         service = TaskService(self.settings, env=env, store=store)
         self.addCleanup(service.close)
         view = service.get_task(task_id)
@@ -898,5 +1007,3 @@ class RecoveryTests(ServiceTestBase):
 
 if __name__ == "__main__":
     unittest.main()
-
-

@@ -31,7 +31,13 @@ import numpy as np
 from PIL import Image
 
 from backend.app.core.config import Settings
-from backend.app.core.errors import ErrorCode, MediaError, TileError, ValidationError, VirtualStainingError
+from backend.app.core.errors import (
+    ErrorCode,
+    MediaError,
+    TileError,
+    ValidationError,
+    VirtualStainingError,
+)
 
 # 重叠率验收区间：overlap 必须是 tileSize 的 10%~20%
 _OVERLAP_MIN_RATIO = 0.10
@@ -113,7 +119,7 @@ class _TileEntry:
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> "_TileEntry":
+    def from_dict(cls, data: dict) -> _TileEntry:
         return cls(
             tile_id=str(data["tileId"]),
             x0=int(data["x0"]),
@@ -187,7 +193,7 @@ class TileManifest:
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> "TileManifest":
+    def from_dict(cls, data: dict) -> TileManifest:
         """从 manifest.json 反序列化。"""
         tile_spec = data.get("tileSpec") or {}
         grid = data.get("grid") or {}
@@ -245,7 +251,11 @@ def plan_tiles(
             code=ErrorCode.UNSUPPORTED_PYRAMID_LEVEL,
         )
     min_overlap, max_overlap = _overlap_bounds(tile_size)
-    if isinstance(overlap, bool) or not isinstance(overlap, int) or not (min_overlap <= overlap <= max_overlap):
+    if (
+        isinstance(overlap, bool)
+        or not isinstance(overlap, int)
+        or not (min_overlap <= overlap <= max_overlap)
+    ):
         raise ValidationError(
             f"overlap 必须在 {min_overlap}~{max_overlap}（tileSize 的 10%~20%），当前值: {overlap!r}"
         )
@@ -317,7 +327,9 @@ def extract_tiles(
     if not plans:
         raise ValidationError("plans 不能为空")
     if settings.tile_channels not in (1, 3):
-        raise ValidationError(f"TILE_CHANNELS 只能是 1 或 3，当前值: {settings.tile_channels!r}")
+        raise ValidationError(
+            f"TILE_CHANNELS 只能是 1 或 3，当前值: {settings.tile_channels!r}"
+        )
 
     path = Path(slide_path)
     if not path.is_file():
@@ -361,7 +373,9 @@ def extract_tiles(
     return manifest
 
 
-def _extract_one(img: Image.Image, plan: TilePlan, mode: str, level_dir: Path, settings: Settings) -> _TileEntry:
+def _extract_one(
+    img: Image.Image, plan: TilePlan, mode: str, level_dir: Path, settings: Settings
+) -> _TileEntry:
     """处理单块：裁剪 → 转通道 → 背景判定 → 补边 → 写 PNG（失败重试一次）。"""
     entry = _TileEntry(
         tile_id=plan.tile_id,
@@ -414,7 +428,9 @@ def _extract_one(img: Image.Image, plan: TilePlan, mode: str, level_dir: Path, s
 
 def _is_background(region: Image.Image, min_foreground: float) -> bool:
     """下采样到 64x64 灰度后，前景（灰度 < 220）占比 < 阈值即判为背景块。"""
-    small = region.convert("L").resize((_BG_SAMPLE_SIDE, _BG_SAMPLE_SIDE), Image.Resampling.BILINEAR)
+    small = region.convert("L").resize(
+        (_BG_SAMPLE_SIDE, _BG_SAMPLE_SIDE), Image.Resampling.BILINEAR
+    )
     arr = np.asarray(small)
     foreground_ratio = float((arr < _BG_FOREGROUND_LEVEL).mean())
     return foreground_ratio < min_foreground

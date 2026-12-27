@@ -10,6 +10,8 @@
     - 两套配置类各管一摊：`Settings` 归调度/预处理（`load_settings` 装载），
       `UploadConfig` 归上传/校验（`UploadConfig.from_env` 装载）——合并前分属两个模块。
     - 两边共用环境变量 `UPLOAD_CLEAN_DIR`（上游 cleaned 落盘目录），取值必须一致。
+    - 目录类变量（`STORAGE_ROOT` / `UPLOAD_CLEAN_DIR`）写相对路径时一律按**项目根**解析，
+      不看启动时的工作目录（cwd）；两套配置因此得到同一个绝对路径。
     - 配置对象都是不可变（frozen）的，改配置 = 改环境变量后重新装载。
     - 与仓库历史提交中的 `.env.example` 变量名保持一致（DEVICE/TILE_SIZE/TILE_OVERLAP 等）。
 """
@@ -30,14 +32,20 @@ __all__ = ["Settings", "UploadConfig", "load_settings"]
 _UPLOAD_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 # 允许上传的扩展名默认值（逗号分隔，可被 UPLOAD_ALLOWED_EXTENSIONS 覆盖）
 _DEFAULT_EXTENSIONS = ".svs,.tif,.tiff,.png,.jpg,.jpeg"
+# 项目根（backend/app/core/config.py 往上三级）：目录类配置的相对路径一律挂到它下面。
+# 两套配置各算各的 cwd 会让同一个 UPLOAD_CLEAN_DIR 解析成两个目录，这里是唯一的基准。
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+# 两个目录的默认相对位置（Settings 与 UploadConfig 共用，避免默认值各写一份）
+_STORAGE_ROOT_DEFAULT = "data/tasks"
+_CLEAN_DIR_DEFAULT = "uploads/cleaned"
 
 
 @dataclass(frozen=True)
 class Settings:
     """调度与预处理模块的全部配置项。"""
 
-    storage_root: Path = Path("./data/tasks")
-    upload_clean_dir: Path = Path("./uploads/cleaned")
+    storage_root: Path = _PROJECT_ROOT / _STORAGE_ROOT_DEFAULT
+    upload_clean_dir: Path = _PROJECT_ROOT / _CLEAN_DIR_DEFAULT
     device_policy: str = "auto"  # auto | gpu | cpu
     tile_size: int = 512
     tile_overlap: int = 64
@@ -93,6 +101,16 @@ def _env_bool(env: Mapping[str, str], key: str, default: bool) -> bool:
     raise ValueError(f"环境变量 {key} 必须为布尔值（true/false），当前值: {raw!r}")
 
 
+def _project_dir(raw: str | None, default: str) -> Path:
+    """把目录类环境变量解析成绝对路径：相对路径按项目根解析，空值回退默认值。"""
+    text = (raw or "").strip() or default
+    candidate = Path(text)
+    # 绝对路径原样保留（目录可能被挪到别的盘），相对路径一律挂到项目根下
+    return (
+        candidate if candidate.is_absolute() else _PROJECT_ROOT / candidate
+    ).resolve()
+
+
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     """从环境变量装载配置。
 
@@ -107,6 +125,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         - 数值型变量写错会直接抛 ValueError（配置错误不允许静默忽略）。
         - device_policy 只接受 auto / gpu / cpu。
         - MODEL_VERSION_DEFAULT 留空回退 v1；DELETE_CLEANED_AFTER_STORE 只认 true/false。
+        - STORAGE_ROOT / UPLOAD_CLEAN_DIR 的相对路径按项目根解析（不是 cwd），与 UploadConfig 一致。
     """
     source: Mapping[str, str] = os.environ if env is None else env
     device_policy = source.get("DEVICE", "auto").strip().lower() or "auto"
@@ -114,8 +133,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         raise ValueError(f"DEVICE 只能是 auto/gpu/cpu，当前值: {device_policy!r}")
     probe_target = (source.get("NETWORK_PROBE_TARGET") or "").strip() or None
     return Settings(
-        storage_root=Path(source.get("STORAGE_ROOT") or "./data/tasks"),
-        upload_clean_dir=Path(source.get("UPLOAD_CLEAN_DIR") or "./uploads/cleaned"),
+        storage_root=_project_dir(source.get("STORAGE_ROOT"), _STORAGE_ROOT_DEFAULT),
+        upload_clean_dir=_project_dir(
+            source.get("UPLOAD_CLEAN_DIR"), _CLEAN_DIR_DEFAULT
+        ),
         device_policy=device_policy,
         tile_size=_env_int(source, "TILE_SIZE", 512),
         tile_overlap=_env_int(source, "TILE_OVERLAP", 64),
@@ -199,11 +220,14 @@ class UploadConfig:
 
         注意事项：非法数值或越界目录直接抛 UploadError(50005)，不回退默认值。
         """
-        root = Path(__file__).resolve().parents[3]
-        upload_root = _resolve_under(root, os.environ.get("UPLOAD_ROOT", "uploads"))
-        tmp_dir = _resolve_under(root, os.environ.get("UPLOAD_TMP_DIR", "uploads/tmp"))
+        root = _PROJECT_ROOT
+        # 空字符串也按「没配」处理，回退默认值（否则 Path("") 会解析成项目根本身）
+        upload_root = _resolve_under(root, os.environ.get("UPLOAD_ROOT") or "uploads")
+        tmp_dir = _resolve_under(
+            root, os.environ.get("UPLOAD_TMP_DIR") or "uploads/tmp"
+        )
         clean_dir = _resolve_under(
-            root, os.environ.get("UPLOAD_CLEAN_DIR", "uploads/cleaned")
+            root, os.environ.get("UPLOAD_CLEAN_DIR") or _CLEAN_DIR_DEFAULT
         )
         raw_exts = os.environ.get("UPLOAD_ALLOWED_EXTENSIONS", _DEFAULT_EXTENSIONS)
         extensions = frozenset(

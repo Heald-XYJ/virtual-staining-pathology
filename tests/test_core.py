@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 import unittest
 import uuid
 from dataclasses import FrozenInstanceError
@@ -10,12 +12,17 @@ from pathlib import Path
 from backend.app.core.config import load_settings
 from backend.app.core.ids import new_task_id
 
+# 项目根：目录类配置的相对路径都按它解析（独立算一遍，不复用被测模块里的私有常量）
+_ROOT = Path(__file__).resolve().parents[1]
+
 
 class LoadSettingsTests(unittest.TestCase):
     def test_defaults(self):
         settings = load_settings({})
-        self.assertEqual(settings.storage_root, Path("./data/tasks"))
-        self.assertEqual(settings.upload_clean_dir, Path("./uploads/cleaned"))
+        self.assertEqual(settings.storage_root, _ROOT / "data" / "tasks")
+        self.assertEqual(settings.upload_clean_dir, _ROOT / "uploads" / "cleaned")
+        self.assertTrue(settings.storage_root.is_absolute())
+        self.assertTrue(settings.upload_clean_dir.is_absolute())
         self.assertEqual(settings.device_policy, "auto")
         self.assertEqual(settings.tile_size, 512)
         self.assertEqual(settings.tile_overlap, 64)
@@ -49,8 +56,8 @@ class LoadSettingsTests(unittest.TestCase):
                 "DELETE_CLEANED_AFTER_STORE": "false",
             }
         )
-        self.assertEqual(settings.storage_root, Path("data/custom_tasks"))
-        self.assertEqual(settings.upload_clean_dir, Path("data/custom_clean"))
+        self.assertEqual(settings.storage_root, _ROOT / "data" / "custom_tasks")
+        self.assertEqual(settings.upload_clean_dir, _ROOT / "data" / "custom_clean")
         self.assertEqual(settings.device_policy, "cpu")
         self.assertEqual(settings.tile_size, 256)
         self.assertEqual(settings.tile_overlap, 32)
@@ -68,6 +75,25 @@ class LoadSettingsTests(unittest.TestCase):
         self.assertFalse(settings.network_required)
         self.assertEqual(settings.model_version_default, "v2")
         self.assertFalse(settings.delete_cleaned_after_store)
+
+    def test_relative_dirs_follow_project_root_not_cwd(self):
+        """从别的 cwd 装载：相对路径仍按项目根解析，两套配置才对得上同一个目录。"""
+        old_cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chdir(tmp)
+            try:
+                settings = load_settings({})
+            finally:
+                os.chdir(old_cwd)
+        self.assertEqual(settings.storage_root, _ROOT / "data" / "tasks")
+        self.assertEqual(settings.upload_clean_dir, _ROOT / "uploads" / "cleaned")
+
+    def test_absolute_dirs_are_kept(self):
+        """绝对路径原样保留（部署时目录可以挪到项目根之外）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = load_settings({"STORAGE_ROOT": tmp, "UPLOAD_CLEAN_DIR": tmp})
+            self.assertEqual(settings.storage_root, Path(tmp).resolve())
+            self.assertEqual(settings.upload_clean_dir, Path(tmp).resolve())
 
     def test_blank_numeric_values_fall_back_to_defaults(self):
         settings = load_settings(

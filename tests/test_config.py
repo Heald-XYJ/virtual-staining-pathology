@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from backend.app.core.config import UploadConfig
+from backend.app.core.config import UploadConfig, load_settings
 from backend.app.core.errors import UploadError
 
 
@@ -57,3 +57,19 @@ def test_path_helpers_reject_traversal(config: UploadConfig) -> None:
     assert exc.value.error_code == 50005
     with pytest.raises(UploadError):
         config.cleaned_path("a" * 32, ".ndpi")
+
+
+def test_settings_and_upload_config_agree_on_clean_dir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """同一个 UPLOAD_CLEAN_DIR 在两套配置里必须解析成同一个绝对目录（默认与相对路径都一样）。"""
+    monkeypatch.delenv("UPLOAD_CLEAN_DIR", raising=False)
+    assert load_settings({}).upload_clean_dir == UploadConfig.from_env().clean_dir
+
+    monkeypatch.setenv("UPLOAD_CLEAN_DIR", "uploads/custom_clean")
+    settings = load_settings({"UPLOAD_CLEAN_DIR": "uploads/custom_clean"})
+    assert settings.upload_clean_dir == UploadConfig.from_env().clean_dir
+    assert (
+        settings.upload_clean_dir
+        == (UploadConfig.from_env().project_root / "uploads" / "custom_clean").resolve()
+    )
